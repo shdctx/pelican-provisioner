@@ -306,6 +306,12 @@ class ResourceQuotaResource extends Resource
                 ->multiple()
                 ->searchable()
                 ->preload(false)
+                // Older versions kept the list when the mode was removed. It has no effect, and may name nodes this administrator cannot see.
+                ->afterStateHydrated(function (Select $component, ?ResourceQuota $record): void {
+                    if ($record !== null && AccessMode::parse($record->node_mode) === null) {
+                        $component->state([]);
+                    }
+                })
                 ->visible(fn (Get $get): bool => AccessMode::parse($get('node_mode')) !== null)
                 ->rules([self::idListRule()])
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): ?array => self::selectionForStorage($state, $get('node_mode'), false))
@@ -414,15 +420,9 @@ class ResourceQuotaResource extends Resource
     /** Whether the override names an existing node that the current administrator may not use. */
     private static function namesForeignNode(?ResourceQuota $record): bool
     {
-        $ids = QuotaAllowlist::ids($record?->allowed_node_ids);
+        $actor = user();
 
-        if ($ids === []) {
-            return false;
-        }
-
-        $reachable = user()?->accessibleNodes()->whereIn('id', $ids)->count() ?? 0;
-
-        return $reachable < Node::query()->whereIn('id', $ids)->count();
+        return $record !== null && $actor instanceof User && $record->namesNodeHiddenFrom($actor);
     }
 
     private static function quotaField(string $name, string $suffix): TextInput

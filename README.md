@@ -28,7 +28,7 @@ A row in Quotas replaces the default for that user. Deleting the row returns the
 
 Ban a user from their user page or the Bans list to stop them creating, resizing, and deleting, even when a default or an override exists. The override stays. Lifting the ban restores it.
 
-Root administrators can manage overrides and bans. Other roles need the Provisioner Quota and Provisioner Quota Ban permissions. They cannot manage a root administrator's override or ban, and they only see email addresses if they can also list users. A role limited to some nodes can only name those nodes in an override, and cannot change the node access of an override that names another one.
+Root administrators can manage overrides and bans. Other roles need the Provisioner Quota and Provisioner Quota Ban permissions. They cannot manage a root administrator's override or ban, and they only see email addresses if they can also list users. A role limited to some nodes can only name those nodes in an override, and cannot delete an override that names another one or change its node access.
 
 The override form starts empty, so every limit is a choice.
 

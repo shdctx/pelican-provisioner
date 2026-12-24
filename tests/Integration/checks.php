@@ -480,7 +480,7 @@ section('Administrators limited to some nodes');
 reset_state();
 $lastEntry = (int) ActivityLog::query()->max('id');
 $limited = Role::query()->create(['name' => 'LimitedEditor', 'guard_name' => 'web']);
-foreach (['viewList', 'view', 'create', 'update'] as $ability) {
+foreach (['viewList', 'view', 'create', 'update', 'delete'] as $ability) {
     $limited->givePermissionTo(Permission::findOrCreate("$ability provisionerQuota", 'web'));
 }
 NodeRole::query()->insert(['role_id' => $limited->id, 'node_id' => $publicNode]);
@@ -519,6 +519,16 @@ $submit('qadmin', 'edit', ['node_mode' => 'additive', 'allowed_node_ids' => [$pu
 check('a limited editor can change its limits but not its nodes', $nodesOf($bob), [['negative', [$publicNode, $untaggedNode], 20]]);
 $submit('admin', 'edit', ['node_mode' => 'additive', 'allowed_node_ids' => [$untaggedNode]], $quota->refresh());
 check('a root admin can still change them', $nodesOf($bob), [['additive', [$untaggedNode], 20]]);
+
+$mayDelete = fn (string $username): bool => as_user($username)->can('delete', ResourceQuota::query()->where('user_id', $bob->id)->firstOrFail());
+check('only a root admin can delete an override that names a hidden node', [$mayDelete('qadmin'), $mayDelete('admin')], [false, true]);
+$submit('admin', 'edit', ['node_mode' => null], $quota->refresh());
+check('removing the node mode also removes its nodes', $nodesOf($bob), [[null, null, 20]]);
+check('and then the limited editor can delete it', $mayDelete('qadmin'), true);
+// Rows from older versions can still carry such a list.
+ResourceQuota::query()->whereKey($quota->id)->update(['allowed_node_ids' => json_encode([$untaggedNode])]);
+$submit('qadmin', 'edit', ['node_mode' => 'overwrite', 'allowed_node_ids' => [$publicNode]], $quota->refresh());
+check('or choose their own nodes, even over an old list without a mode', $nodesOf($bob), [['overwrite', [$publicNode], 20]]);
 
 $quota->delete();
 User::query()->where('username', 'qadmin')->firstOrFail()->syncRoles([Role::query()->where('name', 'QuotaViewer')->firstOrFail()]);

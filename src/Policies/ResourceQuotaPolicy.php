@@ -26,9 +26,13 @@ class ResourceQuotaPolicy
         return $this->canTargetOwner($user, $model) && $this->defaultUpdate($user, $model);
     }
 
+    /** Deleting an override also removes its node rules, so it needs access to every node the override names. */
     public function delete(User $user, Model $model): bool
     {
-        return $this->canTargetOwner($user, $model) && $this->defaultDelete($user, $model);
+        return $model instanceof ResourceQuota
+            && $this->canTargetOwner($user, $model)
+            && !$model->namesNodeHiddenFrom($user)
+            && $this->defaultDelete($user, $model);
     }
 
     private function canTargetOwner(User $user, Model $model): bool
