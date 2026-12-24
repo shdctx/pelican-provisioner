@@ -377,6 +377,14 @@ check('growing within the node works', outcome(fn () => resize($server, 10, 200,
 check('and is saved', Server::query()->findOrFail($server->id)->memory, 200);
 Server::query()->whereKey($server->id)->update(['memory' => 5000]);
 check('shrinking on an overfull node stays possible', outcome(fn () => resize($server, 10, 4000, 64)), 'allowed');
+Server::query()->whereKey($server->id)->update(['memory' => 5000]);
+check('so does growing the cpu while the memory shrinks', outcome(fn () => resize($server, 20, 4500, 64)), 'allowed');
+check('and while the memory stays the same', outcome(fn () => resize($server, 30, 4500, 64)), 'allowed');
+check('the overfull memory itself cannot grow', outcome(fn () => resize($server, 30, 4501, 64)), 'node_full');
+ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 1000]);
+as_user('alice');
+check('nor can the cpu grow past the node while the memory shrinks', outcome(fn () => resize($server, 401, 4400, 64)), 'node_full');
+check('the node keeps its own limits', Node::query()->findOrFail($server->node_id)->only(['memory', 'disk', 'cpu']), ['memory' => 4096, 'disk' => 20480, 'cpu' => 400]);
 
 reset_state(['allowed_eggs' => $usableEggs]);
 ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 400]);

@@ -547,7 +547,18 @@ final class ServerProvisioner
         /** @var Node|null $node */
         $node = Node::query()->whereKey($server->node_id)->lockForUpdate()->first();
 
-        if (!$node instanceof Node || !$node->isViable($growth->memory, $growth->disk, $growth->cpu)) {
+        if (!$node instanceof Node) {
+            throw new ProvisioningException(ProvisioningFailure::NodeFull);
+        }
+
+        // isViable() also refuses when a resource that does not grow is already over the node's limit. 0 means unlimited there, so only the growing ones are compared. This copy of the node is never saved.
+        foreach (['memory' => $growth->memory, 'disk' => $growth->disk, 'cpu' => $growth->cpu] as $resource => $added) {
+            if ($added === 0) {
+                $node->setAttribute($resource, 0);
+            }
+        }
+
+        if (!$node->isViable($growth->memory, $growth->disk, $growth->cpu)) {
             throw new ProvisioningException(ProvisioningFailure::NodeFull);
         }
     }
