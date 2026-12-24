@@ -517,8 +517,9 @@ $environment = (string) file_get_contents($environmentFile);
 reset_state(['allowed_eggs' => "$allowedEgg,$deletedEgg"]);
 as_user('admin');
 Filament::setCurrentPanel(Filament::getPanel('admin'));
-$page = Livewire::actingAs($admin)->test(ListPlugins::class)
-    ->call('mountAction', 'settings', [], ['table' => true, 'recordKey' => 'pelican-provisioner'])
+$page = Livewire::actingAs($admin)->test(ListPlugins::class);
+// rc.2 calls the action exclude_settings.
+$page->call('mountAction', $page->instance()->getTable()->getAction('settings') === null ? 'exclude_settings' : 'settings', [], ['table' => true, 'recordKey' => 'pelican-provisioner'])
     ->set('mountedActions.0.data.database_limit', 7)
     ->call('callMountedAction');
 $written = Dotenv::parse((string) file_get_contents($environmentFile));
