@@ -24,6 +24,8 @@ use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Cache\ArrayLock;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Http\Client\Factory as HttpFactory;
@@ -1047,6 +1049,23 @@ try {
 $held->release();
 check('a lock held by another request reports busy', $contended, 'busy');
 check('a free lock runs the callback', $lock->run(987656, fn (): string => 'ran'), 'ran');
+Cache::extend('unreachable', fn () => Cache::repository(new class extends ArrayStore
+{
+    public function lock($name, $seconds = 0, $owner = null)
+    {
+        return new class($this, $name, $seconds, $owner) extends ArrayLock
+        {
+            public function release()
+            {
+                throw new RuntimeException('The cache went away.');
+            }
+        };
+    }
+}));
+$defaultStore = config('cache.default');
+config()->set(['cache.stores.unreachable' => ['driver' => 'unreachable'], 'cache.default' => 'unreachable']);
+check('a lock that cannot be released does not undo the work', outcome(fn () => $lock->run(987657, fn (): string => 'ran')), 'allowed');
+config()->set('cache.default', $defaultStore);
 
 section('Installing over an older version');
 

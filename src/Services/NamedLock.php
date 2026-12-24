@@ -52,8 +52,13 @@ final class NamedLock
             throw new ProvisioningException(ProvisioningFailure::Busy);
         }
 
+        // A create releases its lock after the server row is saved and before the node is called. An unreachable cache must not end the create there, because the row would stay "installing". The lock expires by itself.
         return static function () use ($lock): void {
-            $lock->release();
+            try {
+                $lock->release();
+            } catch (Throwable $exception) {
+                report($exception);
+            }
         };
     }
 

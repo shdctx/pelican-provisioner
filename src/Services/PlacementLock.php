@@ -9,7 +9,7 @@ use Closure;
 /**
  * One lock for all users around picking a node and a port. The user lock does not stop two users from picking the same free port or the same last room on a node, and the servers table has no unique port.
  *
- * It is always taken after the user lock. A create gives it back as soon as the server row is saved, before the node is called, so a slow node does not hold up everyone else.
+ * It is always taken after the user lock. A create gives it back as soon as the server row is saved, before the node is called, so a slow node does not hold up everyone else. Webhooks for a new server are sent before that when the queue runs synchronously, so a slow one does.
  */
 final class PlacementLock
 {
