@@ -293,11 +293,16 @@ class ResourceQuotaResource extends Resource
                 ->visible(fn (Get $get): bool => AccessMode::parse($get('egg_mode')) === AccessMode::Overwrite)
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): bool => AccessMode::parse($get('egg_mode')) === AccessMode::Overwrite && (bool) $state)
                 ->columnSpanFull(),
-            self::modeField('node_mode', 'admin.node_mode', 'admin.node_mode_help'),
+            // Leaving out only the hidden nodes would not be enough. Changing the mode alone can turn a removed node into an added one.
+            self::modeField('node_mode', 'admin.node_mode', 'admin.node_mode_help')
+                ->disabled(fn (?ResourceQuota $record): bool => self::namesForeignNode($record)),
             Select::make('allowed_node_ids')
                 ->label(trans('pelican-provisioner::strings.admin.nodes'))
-                ->helperText(trans('pelican-provisioner::strings.admin.nodes_help'))
+                ->helperText(fn (?ResourceQuota $record): string => self::namesForeignNode($record)
+                    ? trans('pelican-provisioner::strings.admin.nodes_locked')
+                    : trans('pelican-provisioner::strings.admin.nodes_help'))
                 ->options(fn (): array => self::nodeOptions())
+                ->disabled(fn (?ResourceQuota $record): bool => self::namesForeignNode($record))
                 ->multiple()
                 ->searchable()
                 ->preload(false)
@@ -396,10 +401,28 @@ class ResourceQuotaResource extends Resource
         return Egg::query()->orderBy('name')->pluck('name', 'id')->all();
     }
 
-    /** @return array<int|string, string> */
+    /**
+     * A role can limit an administrator to some nodes. The rest of the panel only offers them those.
+     *
+     * @return array<int|string, string>
+     */
     private static function nodeOptions(): array
     {
-        return Node::query()->orderBy('name')->pluck('name', 'id')->all();
+        return user()?->accessibleNodes()->orderBy('name')->pluck('name', 'id')->all() ?? [];
+    }
+
+    /** Whether the override names an existing node that the current administrator may not use. */
+    private static function namesForeignNode(?ResourceQuota $record): bool
+    {
+        $ids = QuotaAllowlist::ids($record?->allowed_node_ids);
+
+        if ($ids === []) {
+            return false;
+        }
+
+        $reachable = user()?->accessibleNodes()->whereIn('id', $ids)->count() ?? 0;
+
+        return $reachable < Node::query()->whereIn('id', $ids)->count();
     }
 
     private static function quotaField(string $name, string $suffix): TextInput
