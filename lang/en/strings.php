@@ -71,6 +71,8 @@ return [
         'invalid_name' => 'Enter a server name up to 255 characters, without control or text-direction characters.',
         'unknown_server_creation_error' => 'Something went wrong. Ask an administrator to check the panel log.',
         'settings_saved' => 'Settings saved',
+        'settings_overridden' => 'Some saved settings have no effect',
+        'settings_overridden_help' => 'These variables are set in the environment of the panel server or container, which overrides the saved values: :variables. Change or remove them there.',
         'settings_invalid' => 'Settings were not saved',
         'settings_not_written' => 'At least one value is invalid. Nothing was written.',
         'settings_write_failed' => 'The settings could not be written to the environment file. Check the panel log.',

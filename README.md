@@ -24,6 +24,8 @@ An empty port list uses any free allocation on a matching node. Creation fails i
 
 `true`, `false`, `null`, and `empty` cannot be the only node tag, because the environment file gives those words a meaning of their own.
 
+A `PROVISIONER_*` variable set in the environment of the panel server or container overrides the value saved in the plugin settings. The settings form names such variables when you save.
+
 Save a default CPU, memory, disk, and server limit, or leave all four empty. A partial default is invalid and grants nothing. CPU, memory, and disk must be above 0. A server limit of 0 means no cap. Every user without an override uses a valid default, including existing accounts and accounts that register themselves. With no valid default, those users cannot create servers.
 
 A row in Quotas replaces the default for that user. Deleting the row returns them to the default. With no valid default saved, they cannot create servers.

@@ -18,6 +18,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
+use Illuminate\Support\Env;
 use PelicanProvisioner\Domain\DefaultQuota;
 use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\InvalidSettingsException;
@@ -191,10 +192,40 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             return;
         }
 
+        $overridden = $this->overriddenVariables($environment);
+
+        if ($overridden !== []) {
+            Notification::make()
+                ->title(trans('pelican-provisioner::strings.notifications.settings_overridden'))
+                ->body(trans('pelican-provisioner::strings.notifications.settings_overridden_help', ['variables' => implode(', ', $overridden)]))
+                ->warning()
+                ->persistent()
+                ->send();
+
+            return;
+        }
+
         Notification::make()
             ->title(trans('pelican-provisioner::strings.notifications.settings_saved'))
             ->success()
             ->send();
+    }
+
+    /**
+     * Variables of the server environment win over the environment file. The repository that loaded the file refuses to write exactly those, so writing back the current value tells the two apart and changes nothing. Comparing with the file instead would be wrong right after another request saved it.
+     *
+     * @param  array<string, string>  $saved
+     * @return list<string>
+     */
+    private function overriddenVariables(array $saved): array
+    {
+        $repository = Env::getRepository();
+
+        return array_keys(array_filter($saved, function (string $value, string $name) use ($repository): bool {
+            $active = $repository->get($name);
+
+            return $active !== null && $active !== $value && !$repository->set($name, $active);
+        }, ARRAY_FILTER_USE_BOTH));
     }
 
     /**

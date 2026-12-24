@@ -56,6 +56,7 @@ use PelicanProvisioner\Services\UsageQuery;
 use PelicanProvisioner\Services\UserLock;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\Process\Process;
 
 $eggs = Egg::query()->pluck('id', 'name');
 $allowedEgg = (int) $eggs['Audit Allowed'];
@@ -519,6 +520,29 @@ check('and writes nothing', file_get_contents($environmentFile), $before);
 check('valid settings save', outcome(fn () => $plugin->saveSettings($form)), 'allowed');
 $written = Dotenv::parse((string) file_get_contents($environmentFile));
 check('and reach the environment file', [$written['PROVISIONER_ALLOWED_EGGS'] ?? null, $written['PROVISIONER_ALLOW_ALL_EGGS'] ?? null], [(string) $allowedEgg, 'false']);
+
+
+// Every process saves and prints the title and text it shows. The variables of this process are left out, because it has loaded the environment file.
+$saveInProcess = function (array $values, array $environment = []) use ($form): array {
+    $code = 'require $argv[1]; session()->forget("filament.notifications"); $plugin = new PelicanProvisioner\PelicanProvisionerPlugin();'
+        .'foreach (json_decode($argv[2], true) as $form) { session()->forget("filament.notifications"); $plugin->saveSettings($form); }'
+        .'$shown = session("filament.notifications")[0]; echo json_encode([$shown["title"], $shown["body"]]);';
+    $process = new Process(
+        [PHP_BINARY, '-r', $code, '--', __DIR__.'/bootstrap.php', json_encode(array_map(fn (array $change): array => $change + $form, $values))],
+        env: $environment + array_fill_keys(array_filter(array_keys(getenv()), fn (string $name): bool => str_starts_with($name, 'PROVISIONER_')), false),
+    );
+
+    return (array) json_decode($process->mustRun()->getOutput(), true);
+};
+$saved = [trans('pelican-provisioner::strings.notifications.settings_saved'), null];
+$overridden = fn (string $variables): array => [
+    trans('pelican-provisioner::strings.notifications.settings_overridden'),
+    trans('pelican-provisioner::strings.notifications.settings_overridden_help', ['variables' => $variables]),
+];
+check('a changed value from the environment file saves without a warning', $saveInProcess([['database_limit' => '4']]), $saved);
+check('and again in another process, twice', $saveInProcess([['database_limit' => '5'], ['database_limit' => '6']]), $saved);
+check('a variable of the server environment is named', $saveInProcess([['database_limit' => '7']], ['PROVISIONER_CAN_USERS_DELETE_SERVERS' => 'true', 'PROVISIONER_BACKUP_LIMIT' => '2']), $overridden('PROVISIONER_BACKUP_LIMIT, PROVISIONER_CAN_USERS_DELETE_SERVERS'));
+check('and does not matter while it equals the saved value', $saveInProcess([['database_limit' => '7']], ['PROVISIONER_CAN_USERS_DELETE_SERVERS' => 'false']), $saved);
 
 $before = file_get_contents($environmentFile);
 $submitSettings = function (array $values, array $stored = []) use ($admin, $environmentFile, $before): array {
