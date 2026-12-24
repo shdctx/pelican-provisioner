@@ -55,9 +55,15 @@ final class QuotaPolicy
     /** The largest size a server can be resized to. Keeping or reducing a finite size stays possible when the quota is already spent. */
     public function resizeMaximum(int $limit, int $used, int $unlimitedServers, int $current): ?int
     {
-        $maximum = $this->maximum($limit, $used, $this->blockingServers($unlimitedServers, $current));
+        $share = $this->resizeShare($limit, $used, $unlimitedServers, $current);
 
-        return $maximum === null ? null : max($maximum, $current);
+        return $share === null ? null : max($share, $current);
+    }
+
+    /** What the quota leaves for a server besides the others. It is below the current size when the owner is over quota. */
+    public function resizeShare(int $limit, int $used, int $unlimitedServers, int $current): ?int
+    {
+        return $this->maximum($limit, $used, $this->blockingServers($unlimitedServers, $current));
     }
 
     public function remainingServers(Quota $quota, Usage $usage): ?int

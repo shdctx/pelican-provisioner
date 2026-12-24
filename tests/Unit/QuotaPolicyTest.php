@@ -97,6 +97,14 @@ it('offers the same maximum for a resize as it accepts', function () {
         ->and(quotaPolicy()->resizeMaximum(0, 50, 1, 0))->toBeNull();
 });
 
+it('leaves an owner who is over quota only the share inside the quota', function () {
+    expect(quotaPolicy()->resizeShare(500, 0, 0, 1000))->toBe(500)
+        ->and(quotaPolicy()->resizeShare(500, 600, 0, 1000))->toBe(0)
+        ->and(quotaPolicy()->resizeShare(200, 50, 1, 0))->toBe(150)
+        ->and(quotaPolicy()->resizeShare(200, 50, 1, 50))->toBe(0)
+        ->and(quotaPolicy()->resizeShare(0, 50, 1, 0))->toBeNull();
+});
+
 it('lets an owner who is over quota shrink but not grow', function () {
     $quota = new Quota(100, 1024, 1024, null);
     $current = new ResourceAmounts(90, 512, 512);
