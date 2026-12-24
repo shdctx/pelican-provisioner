@@ -21,6 +21,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Contracts\HasTable;
@@ -295,7 +296,13 @@ class ResourceQuotaResource extends Resource
                 ->columnSpanFull(),
             // Leaving out only the hidden nodes would not be enough. Changing the mode alone can turn a removed node into an added one.
             self::modeField('node_mode', 'admin.node_mode', 'admin.node_mode_help')
-                ->disabled(fn (?ResourceQuota $record): bool => self::namesForeignNode($record)),
+                ->disabled(fn (?ResourceQuota $record): bool => self::namesForeignNode($record))
+                // Older versions kept the list when the mode was removed. It has no effect, and may name nodes this administrator cannot see.
+                ->afterStateHydrated(function (mixed $state, Set $set): void {
+                    if (AccessMode::parse($state) === null) {
+                        $set('allowed_node_ids', []);
+                    }
+                }),
             Select::make('allowed_node_ids')
                 ->label(trans('pelican-provisioner::strings.admin.nodes'))
                 ->helperText(fn (?ResourceQuota $record): string => self::namesForeignNode($record)
@@ -306,12 +313,6 @@ class ResourceQuotaResource extends Resource
                 ->multiple()
                 ->searchable()
                 ->preload(false)
-                // Older versions kept the list when the mode was removed. It has no effect, and may name nodes this administrator cannot see.
-                ->afterStateHydrated(function (Select $component, ?ResourceQuota $record): void {
-                    if ($record !== null && AccessMode::parse($record->node_mode) === null) {
-                        $component->state([]);
-                    }
-                })
                 ->visible(fn (Get $get): bool => AccessMode::parse($get('node_mode')) !== null)
                 ->rules([self::idListRule()])
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): ?array => self::selectionForStorage($state, $get('node_mode'), false))
