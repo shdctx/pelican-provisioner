@@ -271,7 +271,7 @@ final class SettingsSanitizer
         }
 
         foreach ($items as $tag) {
-            if (strlen($tag) > self::TAG_LENGTH || preg_match('/[\x00-\x1F,\x7F"\\\\$]/', $tag) === 1) {
+            if (mb_strlen($tag) > self::TAG_LENGTH || preg_match('/[\x00-\x1F,\x7F"\\\\$]/', $tag) === 1) {
                 return null;
             }
         }

@@ -178,6 +178,11 @@ it('refuses tags the environment loader would expand', function () {
         ->and(sanitizer()->tags(['eu-west', 'EU (West) #2']))->toBe(['eu-west', 'EU (West) #2']);
 });
 
+it('counts the characters of a tag, not its bytes', function () {
+    expect(sanitizer()->tags([str_repeat('ü', 100)]))->toBe([str_repeat('ü', 100)])
+        ->and(sanitizer()->tags([str_repeat('ü', 101)]))->toBeNull();
+});
+
 it('refuses a tag list that env() would read back as something else', function (string $tags) {
     expect(sanitizer()->tags(explode(',', $tags)))->toBeNull();
 })->with(['true', 'False', '(true)', '(false)', 'null', '(NULL)', 'empty', 'Empty', '(empty)', "'eu'", "''", "'eu','us'"]);
