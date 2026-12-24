@@ -37,7 +37,7 @@ The override form starts empty, so every limit is a choice.
 
 Databases, extra allocations, backups, and subdomains are separate limits in the plugin settings. They are copied onto each server a user creates. `0` means that server cannot add any of that feature. Subdomains appear only when the subdomains plugin is enabled.
 
-Resizing is on by default. Deleting stays off until it is enabled in the plugin settings. Only the server owner can open the resources page or delete from it. A suspended server, one that is still installing, or one that is being transferred cannot be resized or deleted here. Keeping or reducing a size is allowed even when the owner is over quota. A resize cannot grow past what the node allows.
+Resizing is on by default. Deleting stays off until it is enabled in the plugin settings. Only the server owner can open the resources page or delete from it. A suspended server, one that is still installing, or one that is being transferred cannot be resized or deleted here. A server whose installation failed cannot be resized, but its owner can still delete it when deleting is enabled. Keeping or reducing a size is allowed even when the owner is over quota. A resize cannot grow past what the node allows.
 
 Creating is limited to 10 attempts per user in 10 minutes. Resizing and deleting share a limit of 30. If the panel runs on more than one machine, use Redis for the cache so that limit is shared.
 
