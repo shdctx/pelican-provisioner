@@ -407,6 +407,7 @@ foreach ([ServerState::InstallFailed, ServerState::ReinstallFailed] as $state) {
         $page->instance()->getAction('save')?->isVisible(),
         str_contains($page->html(), 'data.memory'),
     ], [true, false, false]);
+    check('and only a failed reinstall warns about files that may still exist', str_contains($page->html(), 'Its files may still exist'), $state === ServerState::ReinstallFailed);
     $page->call('mountAction', 'delete_server')->call('callMountedAction');
     check('the owner deletes it from the page', Server::query()->whereKey($server->id)->exists(), false);
     check('and gets the quota and the port back', [app(UsageQuery::class)->fresh($alice->id)->servers, Allocation::query()->whereNotNull('server_id')->count()], [0, 0]);

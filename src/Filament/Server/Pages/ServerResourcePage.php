@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PelicanProvisioner\Filament\Server\Pages;
 
+use App\Enums\ServerState;
 use App\Filament\App\Resources\Servers\Pages\ListServers;
 use App\Filament\Server\Pages\ServerFormPage;
 use App\Models\Server;
@@ -77,9 +78,11 @@ class ServerResourcePage extends ServerFormPage
 
     public function getSubheading(): ?string
     {
-        return $this->getRecord()->isFailedInstall()
-            ? trans('pelican-provisioner::strings.install_failed_help')
-            : null;
+        return match ($this->getRecord()->status) {
+            ServerState::InstallFailed => trans('pelican-provisioner::strings.install_failed_help'),
+            ServerState::ReinstallFailed => trans('pelican-provisioner::strings.reinstall_failed_help'),
+            default => null,
+        };
     }
 
     public function form(Schema $schema): Schema

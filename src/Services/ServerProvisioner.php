@@ -202,7 +202,7 @@ final class ServerProvisioner
     }
 
     /**
-     * The panel counts a failed install as a conflict state like a suspension or a transfer. Refusing it here would keep the quota and the port on a server that never ran, so a failed install stays deletable unless something else blocks it.
+     * The panel counts a failed install as a conflict state like a suspension or a transfer. Refusing it here would keep the quota and the port on a server its owner cannot use, so a failed install or reinstall stays deletable unless something else blocks it.
      */
     public static function canBeDeleted(Server $server): bool
     {
