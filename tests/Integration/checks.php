@@ -438,6 +438,13 @@ Server::created(function (Server $server) use (&$steal, $existing): void {
 check('a port the admin area takes in between refuses the server', outcome(fn () => create_server('pl4', $allowedEgg)), 'busy');
 check('and leaves only the first server', Server::query()->pluck('name')->all(), ['pl3']);
 
+reset_state(['allowed_eggs' => $usableEggs, 'deployment_ports' => '25571']);
+$old = create_server('pl5', $allowedEgg);
+Allocation::query()->where('server_id', $old->id)->update(['server_id' => null]);
+node_answers(500);
+check('a refused create fails', outcome(fn () => create_server('pl6', $allowedEgg)), 'unknown_server_creation_error');
+check('and does not delete an older server that lost the same port', Server::query()->pluck('name')->all(), ['pl5']);
+
 section('Create button');
 
 reset_state(['allowed_eggs' => $usableEggs]);

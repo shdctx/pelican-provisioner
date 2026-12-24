@@ -394,6 +394,8 @@ final class ServerProvisioner
     /** @param array<string, string> $environment */
     private function placeServer(User $actor, string $serverName, Egg $egg, Allocation $allocation, ResourceAmounts $requested, array $environment, DeploymentSettings $settings): Server
     {
+        $lastServerId = (int) Server::query()->max('id');
+
         try {
             return $this->creation->handle([
                 'name' => $serverName,
@@ -423,7 +425,7 @@ final class ServerProvisioner
         } catch (ModelNotFoundException) {
             throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
         } catch (ConnectionException|RequestException $exception) {
-            $this->removeUnfinishedServer((int) $actor->id, (int) $allocation->id);
+            $this->removeUnfinishedServer((int) $actor->id, (int) $allocation->id, $lastServerId);
 
             report($exception);
 
@@ -474,13 +476,14 @@ final class ServerProvisioner
     }
 
     /**
-     * The panel only cleans up after a ConnectionException. An HTTP error from the node would leave a row that stays "installing", counts against the quota, and cannot be opened by its owner.
+     * The panel only cleans up after a ConnectionException. An HTTP error from the node would leave a row that stays "installing", counts against the quota, and cannot be opened by its owner. Newer panels remove it themselves. An older server of the same user can still name this port after losing it to a parallel create, so only a row added since $lastServerId is deleted.
      */
-    private function removeUnfinishedServer(int $ownerId, int $allocationId): void
+    private function removeUnfinishedServer(int $ownerId, int $allocationId, int $lastServerId): void
     {
         $server = Server::query()
             ->where('owner_id', $ownerId)
             ->where('allocation_id', $allocationId)
+            ->where('id', '>', $lastServerId)
             ->first();
 
         if ($server instanceof Server) {
