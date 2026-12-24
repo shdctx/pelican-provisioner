@@ -298,14 +298,14 @@ class ServerResourcePage extends ServerFormPage
             default => (int) $server->disk,
         };
 
-        $maximum = app(QuotaPolicy::class)->maximum($limit, $used, $unlimited);
+        $maximum = app(QuotaPolicy::class)->resizeMaximum($limit, $used, $unlimited, $current);
 
-        // Keeping or reducing the current size stays possible when the quota is already spent, or when the size is from before ABSOLUTE_MAX was lowered.
+        // Keeping or reducing a size from before ABSOLUTE_MAX was lowered stays possible too.
         if ($maximum === null) {
             return ['min' => 0, 'max' => max(ResourceAmounts::ABSOLUTE_MAX, $current)];
         }
 
-        return ['min' => 1, 'max' => max($maximum, $current)];
+        return ['min' => 1, 'max' => $maximum];
     }
 
     private function memorySuffix(): string

@@ -53,6 +53,7 @@ use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\Pages\ManageResou
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\ResourceQuotaResource;
 use PelicanProvisioner\Filament\Admin\Resources\Users\RelationManagers\ResourceQuotaRelationManager;
 use PelicanProvisioner\Filament\App\Pages\CreateServerPage;
+use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
 use PelicanProvisioner\Filament\Components\Actions\CreateServerAction;
 use PelicanProvisioner\Filament\Server\Pages\ServerResourcePage;
 use PelicanProvisioner\Models\QuotaBan;
@@ -1195,6 +1196,28 @@ $page->set('data.cpu', 5)->call('save');
 check('and may stay when something else is resized', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->only(['cpu', 'memory'])], [[], ['cpu' => 5, 'memory' => 3_000_000_000]]);
 $page = $openResizeForm()->set('data.memory', 3_000_000_001)->call('save');
 check('but cannot grow', [array_keys($page->errors()->toArray()), Server::query()->findOrFail($server->id)->memory], [['data.memory'], 3_000_000_000]);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+$server = mark_installed(create_server('un1', $allowedEgg));
+$other = mark_installed(create_server('un2', $allowedEgg));
+$finite = mark_installed(create_server('un3', $allowedEgg, cpu: 50));
+Server::query()->whereKey([$server->id, $other->id])->update(['cpu' => 0]);
+$quotaWidget = function () use ($alice) {
+    as_user('alice');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+
+    return Livewire::actingAs($alice)->test(QuotaOverview::class);
+};
+$warning = trans('pelican-provisioner::strings.widget.unlimited_server');
+check('the widget names an unlimited server as the reason', substr_count($quotaWidget()->html(), $warning), 1);
+$page = $openResizeForm()->set('data.cpu', 151)->call('save');
+check('one of two unlimited servers cannot go over the quota', str_contains($page->errors()->toArray()['data.cpu'][0] ?? '', 'may not be greater than 150.'), true);
+$page = $openResizeForm()->set('data.cpu', 100)->call('save');
+check('but can be limited through the form', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->cpu], [[], 100]);
+check('a finite server cannot grow while another is unlimited', outcome(fn () => resize($finite, 51, 64, 64)), 'quota_exceeded');
+check('and nothing new can be created', outcome(fn () => create_server('un4', $allowedEgg)), 'quota_exceeded');
+check('the last unlimited server can be limited too', outcome(fn () => resize($other, 50, 64, 64)), 'allowed');
+check('and the widget shows the usual text again', substr_count($quotaWidget()->html(), $warning), 0);
 
 section('Pages render for their intended users');
 

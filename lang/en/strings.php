@@ -40,6 +40,7 @@ return [
     ],
     'widget' => [
         'remaining' => ':amount left',
+        'unlimited_server' => 'A server without a limit uses up this quota.',
     ],
     'modals' => [
         'delete_server_confirm' => 'Delete this server?',
