@@ -61,6 +61,10 @@ class ServerResourcePage extends ServerFormPage
 
     public static function canAccess(): bool
     {
+        if (config('panel.demo')) {
+            return false;
+        }
+
         $actor = user();
         $server = Filament::getTenant();
 

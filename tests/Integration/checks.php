@@ -55,6 +55,7 @@ use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\Pages\ManageResou
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\ResourceQuotaResource;
 use PelicanProvisioner\Filament\Admin\Resources\Users\RelationManagers\ResourceQuotaRelationManager;
 use PelicanProvisioner\Filament\App\Pages\CreateServerPage;
+use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
 use PelicanProvisioner\Filament\Components\Actions\CreateServerAction;
 use PelicanProvisioner\Filament\Server\Pages\ServerResourcePage;
 use PelicanProvisioner\Models\QuotaBan;
@@ -353,6 +354,31 @@ as_user('alice');
 check('a former owner cannot resize', outcome(fn () => resize($server, 30, 64, 64)), 'http 403');
 Server::query()->whereKey($server->id)->update(['owner_id' => $alice->id]);
 Subuser::query()->where('server_id', $server->id)->delete();
+
+section('Demo mode');
+
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+$server = mark_installed(create_server('demo', $allowedEgg));
+Filament::setCurrentPanel(Filament::getPanel('server'));
+Filament::setTenant($server);
+$adminQuota = ResourceQuota::query()->create(['user_id' => $admin->id, 'cpu' => 0, 'memory' => 0, 'disk' => 0, 'server_limit' => 0]);
+$demo = config('panel.demo');
+config()->set('panel.demo', true);
+
+foreach (['alice' => 'the owner', 'admin' => 'a root admin who owns the server'] as $username => $who) {
+    $actor = as_user($username);
+    $server->forceFill(['owner_id' => $actor->id])->save();
+    check("$who cannot open the create and resize pages", [CreateServerPage::canAccess(), ServerResourcePage::canAccess()], [false, false]);
+    check("$who still sees the quota", QuotaOverview::canView(), true);
+    check("$who cannot create", outcome(fn () => create_server('demo2', $allowedEgg)), 'http 403');
+    check("$who cannot resize", outcome(fn () => resize($server, 20, 64, 64)), 'http 403');
+    check("$who cannot delete", outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'http 403');
+}
+
+check('nothing changed', Server::query()->get(['name', 'cpu'])->map->only(['name', 'cpu'])->all(), [['name' => 'demo', 'cpu' => 10]]);
+config()->set('panel.demo', $demo);
+$adminQuota->delete();
+as_user('alice');
 
 section('Resizing');
 

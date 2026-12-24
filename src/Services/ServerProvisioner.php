@@ -614,6 +614,11 @@ final class ServerProvisioner
             abort(403);
         }
 
+        // The panel's demo mode lets nobody change a server, not even its owner or a root administrator. Older panels have no such setting.
+        if (config('panel.demo')) {
+            abort(403);
+        }
+
         return $actor;
     }
 

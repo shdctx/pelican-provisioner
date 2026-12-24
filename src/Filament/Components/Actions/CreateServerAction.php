@@ -25,7 +25,7 @@ class CreateServerAction extends Action
         $this->label(fn (): string => trans('pelican-provisioner::strings.create_server'));
         $this->icon('tabler-cube-plus');
         $this->button();
-        $this->visible(fn (): bool => $this->access()?->canOpen($this->actorId()) ?? false);
+        $this->visible(fn (): bool => CreateServerPage::canAccess());
         $this->disabled(function (): bool {
             $access = $this->access();
             $actorId = $this->actorId();
