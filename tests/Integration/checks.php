@@ -108,7 +108,7 @@ Allocation::query()->where('node_id', $server->node_id)->whereNull('server_id')-
 check('and for no second one', $canAddPort(), false);
 
 reset_state(['allowed_eggs' => (string) $allowedEgg, 'allocation_limit' => '4294967295']);
-check('the largest value still fits the column', Server::query()->findOrFail(create_server('b3', $allowedEgg)->id)->allocation_limit, 4294967295);
+check('the largest value still fits the column', Server::query()->findOrFail(create_server('b3', $allowedEgg)->id)->allocation_limit, ResourceAmounts::ABSOLUTE_MAX);
 
 reset_state(['allow_all_eggs' => 'true']);
 check('allowing every egg is an explicit switch', outcome(fn () => create_server('d', $forbiddenEgg)), 'allowed');
