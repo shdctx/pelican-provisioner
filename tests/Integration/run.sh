@@ -76,4 +76,10 @@ if [ -f "$root/vendor/phpstan/phpstan/phpstan.phar" ]; then
 fi
 
 echo
+echo "Disabling the plugin after the panel started with it..."
+compose exec -T panel php artisan filament:optimize >/dev/null
+compose exec -T panel php artisan p:plugin:disable pelican-provisioner
+compose exec -T -e APP_RUNNING_IN_CONSOLE=false panel php /tmp/src/tests/Integration/disabled.php
+
+echo
 echo "Integration suite passed."

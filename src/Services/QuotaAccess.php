@@ -15,6 +15,7 @@ use PelicanProvisioner\Domain\QuotaViolationException;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Models\QuotaBan;
 use PelicanProvisioner\Models\ResourceQuota;
+use PelicanProvisioner\Providers\PelicanProvisionerServiceProvider;
 
 final class QuotaAccess
 {
@@ -30,6 +31,10 @@ final class QuotaAccess
 
     public function decision(int $userId, bool $lock = false, bool $fresh = false): AccessDecision
     {
+        if (!PelicanProvisionerServiceProvider::isLoaded()) {
+            return AccessDecision::deny('plugin_disabled');
+        }
+
         if (!$fresh && !$lock && array_key_exists($userId, $this->decisions)) {
             return $this->decisions[$userId];
         }

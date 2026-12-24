@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Route;
 use PelicanProvisioner\Filament\Admin\AdminAudience;
 use PelicanProvisioner\Filament\Admin\Resources\QuotaBans\Pages\ManageQuotaBans;
 use PelicanProvisioner\Models\QuotaBan;
+use PelicanProvisioner\Providers\PelicanProvisionerServiceProvider;
 use Throwable;
 
 class QuotaBanResource extends Resource
@@ -32,6 +33,11 @@ class QuotaBanResource extends Resource
     protected static ?string $model = QuotaBan::class;
 
     protected static string|\BackedEnum|null $navigationIcon = 'tabler-ban';
+
+    public static function canAccess(): bool
+    {
+        return PelicanProvisionerServiceProvider::isLoaded() && parent::canAccess();
+    }
 
     /** A link to a route that is missing, because the routes were cached while the plugin was disabled, would take every page with this menu down. */
     public static function shouldRegisterNavigation(): bool
