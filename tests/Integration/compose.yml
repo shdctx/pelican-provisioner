@@ -16,8 +16,8 @@ services:
       retries: 30
 
   panel:
-    # The newest panel release, so CI fails when the panel changes something the plugin relies on. PANEL_IMAGE runs the suite on another release.
-    image: ${PANEL_IMAGE:-ghcr.io/pelican/panel:v1.0.0-rc.4}
+    # The newest panel release. PANEL_IMAGE runs the suite on another one, which CI uses to cover the oldest supported release as well.
+    image: ${PANEL_IMAGE:-ghcr.io/pelican/panel:v1.0.0}
     depends_on:
       db:
         condition: service_healthy
