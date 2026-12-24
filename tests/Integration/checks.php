@@ -316,7 +316,18 @@ clear_rate_limits();
 
 as_user('alice');
 config()->set('pelican-provisioner.can_users_update_servers', 'false');
-check('switching resizing off closes the page', ServerResourcePage::canAccess(), false);
+config()->set('pelican-provisioner.can_users_delete_servers', 'false');
+check('switching resizing and deleting off closes the page', ServerResourcePage::canAccess(), false);
+config()->set('pelican-provisioner.can_users_delete_servers', 'true');
+Filament::setCurrentPanel(Filament::getPanel('server'));
+$page = Livewire::actingAs($alice)->test(ServerResourcePage::class);
+check('with only resizing off it keeps the delete button', [
+    ServerResourcePage::canAccess(),
+    $page->instance()->getAction('delete_server')?->isVisible(),
+    $page->instance()->getAction('save')?->isVisible(),
+    str_contains($page->html(), 'data.memory'),
+], [true, true, false, false]);
+Filament::setCurrentPanel(Filament::getPanel('app'));
 check('switching resizing off stops the service', outcome(fn () => resize($server, 30, 64, 64)), 'http 403');
 config()->set('pelican-provisioner.can_users_update_servers', 'true');
 config()->set('pelican-provisioner.can_users_delete_servers', 'false');

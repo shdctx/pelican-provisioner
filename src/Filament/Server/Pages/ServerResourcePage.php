@@ -31,7 +31,7 @@ use PelicanProvisioner\Services\UsageQuery;
 /**
  * Only the owner can open this page. A Wings HTTP error after the row is saved is shown as a warning, because a missing server on the node used to become an unhandled 500. The form is filled with the three fields it edits, because the parent would send the whole server row to the browser.
  *
- * The panel closes its server pages after a failed install. This one stays open without the resize form when owners may delete, because it holds the only delete button they have.
+ * This page holds the only delete button owners have. If they may delete, it opens without the resize form when resizing is switched off, and after a failed install, which closes the panel's own server pages.
  */
 class ServerResourcePage extends ServerFormPage
 {
@@ -61,7 +61,7 @@ class ServerResourcePage extends ServerFormPage
         $settings = app(SettingsRepository::class)->current();
         $failedInstall = $server->isFailedInstall();
 
-        if ($failedInstall ? !$settings->usersCanDelete : !$settings->usersCanUpdate) {
+        if (!$settings->usersCanDelete && ($failedInstall || !$settings->usersCanUpdate)) {
             return false;
         }
 
@@ -88,7 +88,7 @@ class ServerResourcePage extends ServerFormPage
     public function form(Schema $schema): Schema
     {
         return parent::form($schema)
-            ->hidden(fn (): bool => $this->getRecord()->isFailedInstall())
+            ->hidden(fn (): bool => !$this->canResize())
             ->columns([
                 'default' => 1,
                 'lg' => 3,
@@ -124,7 +124,7 @@ class ServerResourcePage extends ServerFormPage
             Action::make('save')
                 ->label(trans('filament-panels::resources/pages/edit-record.form.actions.save.label'))
                 ->action('save')
-                ->hidden(fn (): bool => $this->getRecord()->isFailedInstall())
+                ->hidden(fn (): bool => !$this->canResize())
                 ->keyBindings(['mod+s'])
                 ->icon('tabler-device-floppy'),
             Action::make('delete_server')
@@ -216,6 +216,11 @@ class ServerResourcePage extends ServerFormPage
 
         $url = self::getUrl();
         $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+    }
+
+    private function canResize(): bool
+    {
+        return app(SettingsRepository::class)->current()->usersCanUpdate && !$this->getRecord()->isFailedInstall();
     }
 
     private function resourceField(string $name, string $suffix): TextInput
