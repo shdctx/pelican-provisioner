@@ -31,4 +31,10 @@ final readonly class DeploymentSettings
     {
         return new self(false, 0, 0, 0, 0, false, false, [], [], [], false);
     }
+
+    /** The panel counts the server's first port against its allocation limit, so the extra ports come on top of that one. 0 stays 0, which adds none. */
+    public function serverAllocationLimit(): int
+    {
+        return $this->allocationLimit === 0 ? 0 : min(ResourceAmounts::ABSOLUTE_MAX, $this->allocationLimit + 1);
+    }
 }

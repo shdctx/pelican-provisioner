@@ -99,6 +99,17 @@ check('locked and hidden variables keep their defaults', stored_environment($ser
 ]);
 check('an egg outside the list is refused', outcome(fn () => create_server('c', $forbiddenEgg)), 'egg_not_allowed');
 
+reset_state(['allowed_eggs' => (string) $allowedEgg, 'allocation_limit' => '1']);
+$server = Server::query()->findOrFail(create_server('b2', $allowedEgg)->id);
+// The panel's own condition for offering another port.
+$canAddPort = fn (): bool => $server->allocations()->count() < $server->allocation_limit;
+check('one extra allocation leaves room for one more port', $canAddPort(), true);
+Allocation::query()->where('node_id', $server->node_id)->whereNull('server_id')->firstOrFail()->update(['server_id' => $server->id]);
+check('and for no second one', $canAddPort(), false);
+
+reset_state(['allowed_eggs' => (string) $allowedEgg, 'allocation_limit' => '4294967295']);
+check('the largest value still fits the column', Server::query()->findOrFail(create_server('b3', $allowedEgg)->id)->allocation_limit, 4294967295);
+
 reset_state(['allow_all_eggs' => 'true']);
 check('allowing every egg is an explicit switch', outcome(fn () => create_server('d', $forbiddenEgg)), 'allowed');
 
