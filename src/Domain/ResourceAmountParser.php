@@ -9,7 +9,7 @@ final class ResourceAmountParser
     public static function parse(mixed $value): int
     {
         if (is_int($value)) {
-            if ($value < 0 || $value > ResourceAmounts::ABSOLUTE_MAX) {
+            if ($value < 0 || $value > ResourceAmounts::STORED_MAX) {
                 throw new InvalidResourceAmountException();
             }
 
@@ -23,7 +23,7 @@ final class ResourceAmountParser
 
             $int = (int) $value;
 
-            if ((string) $int !== $value || $int > ResourceAmounts::ABSOLUTE_MAX) {
+            if ((string) $int !== $value || $int > ResourceAmounts::STORED_MAX) {
                 throw new InvalidResourceAmountException();
             }
 

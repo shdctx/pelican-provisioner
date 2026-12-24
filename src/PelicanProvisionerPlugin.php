@@ -288,7 +288,7 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             ->required()
             ->integer()
             ->minValue(0)
-            ->maxValue(4_294_967_295);
+            ->maxValue(ResourceAmounts::ABSOLUTE_MAX);
     }
 
     private function hasSubdomainsPlugin(): bool

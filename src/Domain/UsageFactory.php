@@ -31,23 +31,23 @@ final class UsageFactory
         }
 
         if (is_int($value)) {
-            return $value < 0 ? ResourceAmounts::ABSOLUTE_MAX + 1 : $value;
+            return $value < 0 ? ResourceAmounts::STORED_MAX + 1 : $value;
         }
 
         if (preg_match('/^(0|[1-9]\d*)(?:\.0+)?$/', $value, $matches) !== 1) {
-            return ResourceAmounts::ABSOLUTE_MAX + 1;
+            return ResourceAmounts::STORED_MAX + 1;
         }
 
         $digits = $matches[1];
 
         if (strlen($digits) > 10) {
-            return ResourceAmounts::ABSOLUTE_MAX + 1;
+            return ResourceAmounts::STORED_MAX + 1;
         }
 
         $int = (int) $digits;
 
-        if ((string) $int !== $digits || $int > ResourceAmounts::ABSOLUTE_MAX) {
-            return ResourceAmounts::ABSOLUTE_MAX + 1;
+        if ((string) $int !== $digits || $int > ResourceAmounts::STORED_MAX) {
+            return ResourceAmounts::STORED_MAX + 1;
         }
 
         return $int;

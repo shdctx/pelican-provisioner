@@ -49,7 +49,7 @@ final class QuotaPolicy
             return 0;
         }
 
-        return $limit - $used;
+        return min(ResourceAmounts::ABSOLUTE_MAX, $limit - $used);
     }
 
     public function remainingServers(Quota $quota, Usage $usage): ?int

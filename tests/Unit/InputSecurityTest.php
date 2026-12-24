@@ -27,7 +27,7 @@ it('parses aggregate decimals and fails closed on garbage', function () {
 
     expect($usage->cpu)->toBe(150)
         ->and($usage->unlimitedMemoryServers)->toBe(1)
-        ->and(UsageFactory::fromAggregate(['cpu' => 'nope'])->cpu)->toBe(ResourceAmounts::ABSOLUTE_MAX + 1);
+        ->and(UsageFactory::fromAggregate(['cpu' => 'nope'])->cpu)->toBe(ResourceAmounts::STORED_MAX + 1);
 });
 
 it('parses only canonical resource integers', function () {

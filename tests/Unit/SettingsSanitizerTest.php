@@ -61,6 +61,14 @@ it('treats the string false as false', function () {
         ->and($settings->allowAllEggs)->toBeFalse();
 });
 
+it('reads a feature limit that does not fit every database as the largest that does', function (int|string $stored) {
+    $settings = sanitizer()->fromConfig(['database_limit' => $stored] + storedSettings());
+
+    expect($settings->createUsable)->toBeTrue()
+        ->and($settings->databaseLimit)->toBe(2_147_483_647)
+        ->and(sanitizer()->natural('4294967296'))->toBeNull();
+})->with([4_294_967_295, '4294967295']);
+
 it('accepts boolean values already cast by the environment loader', function () {
     $settings = sanitizer()->fromConfig([
         'database_limit' => 0,

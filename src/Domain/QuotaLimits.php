@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace PelicanProvisioner\Domain;
 
 /**
- * The same bounds as a quota an administrator types in: a whole number from 0 through the absolute maximum. 0 stays 0, which means unlimited for CPU, memory, and disk, and no server cap.
+ * A whole number from 0 through the largest amount a row may already hold. The forms stop at ABSOLUTE_MAX. 0 stays 0, which means unlimited for CPU, memory, and disk, and no server cap.
  */
 final class QuotaLimits
 {

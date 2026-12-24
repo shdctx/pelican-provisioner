@@ -20,6 +20,7 @@ use App\Models\Subuser;
 use App\Models\User;
 use App\Services\Users\UserCreationService;
 use Dotenv\Dotenv;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
@@ -754,6 +755,29 @@ reset_state();
 foreach (['newcomer', 'cliuser', 'plainuser'] as $username) {
     User::query()->where('username', $username)->first()?->delete();
 }
+
+section('Largest limits an admin can enter');
+
+reset_state();
+as_user('admin');
+Filament::setCurrentPanel(Filament::getPanel('admin'));
+$enterQuota = fn (int $amount) => Livewire::actingAs($admin)->test(ManageResourceQuotas::class)
+    ->call('loadTable')
+    ->mountAction(TestAction::make('create')->table())
+    ->set('mountedActions.0.data.user_id', $qadmin->id)
+    ->set('mountedActions.0.data.cpu', $amount)
+    ->set('mountedActions.0.data.memory', $amount)
+    ->set('mountedActions.0.data.disk', $amount)
+    ->set('mountedActions.0.data.server_limit', $amount)
+    ->call('callMountedAction');
+$refused = [];
+check('a limit PostgreSQL cannot store does not throw', outcome(function () use ($enterQuota, &$refused): void {
+    $refused = array_keys($enterQuota(2_147_483_648)->errors()->toArray());
+}), 'allowed');
+check('and is refused on every field', array_map(fn (string $field): string => Str::afterLast($field, '.'), $refused), ['cpu', 'memory', 'disk', 'server_limit']);
+check('and stores nothing', ResourceQuota::query()->where('user_id', $qadmin->id)->exists(), false);
+check('the largest limit is stored', [outcome(fn () => $enterQuota(2_147_483_647)), ResourceQuota::query()->where('user_id', $qadmin->id)->value('memory')], ['allowed', 2_147_483_647]);
+ResourceQuota::query()->where('user_id', $qadmin->id)->delete();
 
 section('Create form, used normally');
 

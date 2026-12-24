@@ -210,10 +210,11 @@ final class SettingsSanitizer
         return $items ?? [];
     }
 
+    /** A limit saved before ABSOLUTE_MAX was lowered is read as the largest one that fits, so it does not turn creation off. */
     public function natural(mixed $value): ?int
     {
         if (is_int($value)) {
-            return $value >= 0 && $value <= ResourceAmounts::ABSOLUTE_MAX ? $value : null;
+            return $value >= 0 && $value <= ResourceAmounts::STORED_MAX ? min($value, ResourceAmounts::ABSOLUTE_MAX) : null;
         }
 
         if (!is_string($value)) {
@@ -228,11 +229,11 @@ final class SettingsSanitizer
 
         $int = (int) $value;
 
-        if ((string) $int !== $value || $int > ResourceAmounts::ABSOLUTE_MAX) {
+        if ((string) $int !== $value || $int > ResourceAmounts::STORED_MAX) {
             return null;
         }
 
-        return $int;
+        return min($int, ResourceAmounts::ABSOLUTE_MAX);
     }
 
     public function bool(mixed $value): ?bool
