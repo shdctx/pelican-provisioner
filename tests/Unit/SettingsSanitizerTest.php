@@ -116,6 +116,12 @@ it('lets an empty egg list repair a corrupt one, because it allows nothing', fun
         ->and($environment['PROVISIONER_ALLOW_ALL_EGGS'])->toBe('false');
 });
 
+it('repairs a corrupt subdomain limit while its field is hidden', function (mixed $stored, string $written) {
+    $form = ['deployment_tags' => ['nodes']] + storedSettings();
+
+    expect(sanitizer()->toEnvironment($form, false, ['subdomain_limit' => $stored])['PROVISIONER_SUBDOMAIN_LIMIT'])->toBe($written);
+})->with([['unlimited', '0'], ['-1', '0'], [null, '0'], ['3', '3']]);
+
 it('leaves creation on when no default quota is saved', function () {
     $settings = sanitizer()->fromConfig(storedSettings());
 

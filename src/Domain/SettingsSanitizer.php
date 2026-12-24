@@ -36,7 +36,7 @@ final class SettingsSanitizer
         $backup = $this->natural($input['backup_limit'] ?? null);
         $subdomain = $includeSubdomain
             ? $this->natural($input['subdomain_limit'] ?? null)
-            : $this->natural($stored['subdomain_limit'] ?? '0');
+            : $this->natural($stored['subdomain_limit'] ?? null) ?? 0;
         $update = $this->bool($input['can_users_update_servers'] ?? null);
         $delete = $this->bool($input['can_users_delete_servers'] ?? null);
         $allowAll = $this->bool($input['allow_all_eggs'] ?? null);
