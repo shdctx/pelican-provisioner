@@ -82,7 +82,8 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             'deployment_tags' => $sanitizer->displayList($config['deployment_tags'] ?? ''),
             'deployment_ports' => $sanitizer->displayList($config['deployment_ports'] ?? ''),
             'allow_all_eggs' => $settings->allowAllEggs,
-            'allowed_eggs' => $settings->allowedEggIds,
+            // One id that is no longer an option would make the form refuse the whole selection.
+            'allowed_eggs' => Egg::query()->whereIn('id', $settings->allowedEggIds)->pluck('id')->all(),
             'default_cpu' => $settings->defaultQuota?->cpu,
             'default_memory' => $settings->defaultQuota?->memory,
             'default_disk' => $settings->defaultQuota?->disk,

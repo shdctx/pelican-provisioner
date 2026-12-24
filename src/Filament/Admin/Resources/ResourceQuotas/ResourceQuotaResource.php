@@ -283,6 +283,7 @@ class ResourceQuotaResource extends Resource
                 ->preload(false)
                 ->visible(fn (Get $get): bool => self::showsSelection($get('egg_mode'), (bool) $get('allow_all_eggs')))
                 ->rules([self::idListRule()])
+                ->formatStateUsing(fn (mixed $state): array => self::existingIds(Egg::query(), $state))
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): ?array => self::selectionForStorage($state, $get('egg_mode'), (bool) $get('allow_all_eggs')))
                 ->columnSpanFull(),
             Toggle::make('allow_all_eggs')
@@ -303,6 +304,7 @@ class ResourceQuotaResource extends Resource
                 ->preload(false)
                 ->visible(fn (Get $get): bool => AccessMode::parse($get('node_mode')) !== null)
                 ->rules([self::idListRule()])
+                ->formatStateUsing(fn (mixed $state): array => self::existingIds(Node::query(), $state))
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): ?array => self::selectionForStorage($state, $get('node_mode'), false))
                 ->columnSpanFull(),
         ];
@@ -340,6 +342,18 @@ class ResourceQuotaResource extends Resource
         }
 
         return QuotaAllowlist::ids($state);
+    }
+
+    /**
+     * One id that is no longer an option would make the form refuse the whole selection. Pass a query for every row, not only the offered ones, so an id this administrator cannot see is kept.
+     *
+     * @return list<int>
+     */
+    private static function existingIds(Builder $query, mixed $ids): array
+    {
+        $ids = QuotaAllowlist::ids($ids);
+
+        return array_values(array_intersect($ids, $query->whereIn('id', $ids)->pluck('id')->all()));
     }
 
     public static function amountRule(): Closure

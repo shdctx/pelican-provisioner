@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__.'/bootstrap.php';
 
 use App\Enums\ServerState;
+use App\Filament\Admin\Resources\Plugins\Pages\ListPlugins;
 use App\Filament\Admin\Resources\Users\Pages\EditUser;
 use App\Filament\Admin\Resources\Users\Pages\ViewUser;
 use App\Filament\App\Resources\Servers\Pages\ListServers;
@@ -500,6 +501,66 @@ $original = app()->environmentFile();
 app()->loadEnvironmentFrom('.env.does-not-exist');
 check('a failed write is reported instead of thrown', outcome(fn () => $plugin->saveSettings($form)), 'allowed');
 app()->loadEnvironmentFrom($original);
+
+section('Forms that name a deleted egg or node');
+
+$lastEntry = (int) ActivityLog::query()->max('id');
+$deletedEgg = Egg::query()->findOrFail($optionalEgg)->replicate()->forceFill(['uuid' => (string) Str::uuid(), 'name' => 'Deleted egg']);
+$deletedEgg->save();
+$deletedNode = Node::query()->findOrFail($publicNode)->replicate(['uuid', 'daemon_token_id', 'daemon_token'])->forceFill(['name' => 'Deleted node']);
+$deletedNode->save();
+[$deletedEgg, $deletedNode] = [(int) $deletedEgg->id, (int) $deletedNode->id];
+Egg::query()->whereKey($deletedEgg)->delete();
+Node::query()->whereKey($deletedNode)->delete();
+
+$environment = (string) file_get_contents($environmentFile);
+reset_state(['allowed_eggs' => "$allowedEgg,$deletedEgg"]);
+as_user('admin');
+Filament::setCurrentPanel(Filament::getPanel('admin'));
+$page = Livewire::actingAs($admin)->test(ListPlugins::class)
+    ->call('mountAction', 'settings', [], ['table' => true, 'recordKey' => 'pelican-provisioner'])
+    ->set('mountedActions.0.data.database_limit', 7)
+    ->call('callMountedAction');
+$written = Dotenv::parse((string) file_get_contents($environmentFile));
+check('the settings still save, without the deleted egg', [
+    $page->errors()->keys(), $written['PROVISIONER_DATABASE_LIMIT'] ?? null, $written['PROVISIONER_ALLOWED_EGGS'] ?? null,
+], [[], '7', (string) $allowedEgg]);
+file_put_contents($environmentFile, $environment);
+
+$saveOverride = function (array $columns, string $page, array $parameters = []) use ($admin, $alice): array {
+    reset_state();
+    $quota = ResourceQuota::query()->where('user_id', $alice->id)->firstOrFail();
+    ResourceQuota::query()->whereKey($quota->id)->update($columns);
+    as_user('admin');
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $form = Livewire::actingAs($admin)->test($page, $parameters)
+        ->call('mountAction', 'edit', [], ['table' => true, 'recordKey' => (string) $quota->id])
+        ->set('mountedActions.0.data.cpu', 150)
+        ->call('callMountedAction');
+    $quota->refresh();
+
+    return [$form->errors()->keys(), $quota->cpu, $quota->egg_mode, $quota->allowed_egg_ids, $quota->node_mode, $quota->allowed_node_ids];
+};
+$stale = [
+    'egg_mode' => 'negative', 'allowed_egg_ids' => json_encode([$forbiddenEgg, $deletedEgg, $allowedEgg]),
+    'node_mode' => 'additive', 'allowed_node_ids' => json_encode([$privateNode, $deletedNode]),
+];
+$cleaned = [[], 150, 'negative', [$forbiddenEgg, $allowedEgg], 'additive', [$privateNode]];
+check('an override still saves, without the deleted egg and node', $saveOverride($stale, ManageResourceQuotas::class), $cleaned);
+check('and so does the one on the user page', $saveOverride($stale, ResourceQuotaRelationManager::class, ['ownerRecord' => $alice, 'pageClass' => EditUser::class]), $cleaned);
+check('a replace list that named only deleted entries is saved empty', $saveOverride([
+    'egg_mode' => 'overwrite', 'allowed_egg_ids' => json_encode([$deletedEgg]),
+    'node_mode' => 'overwrite', 'allowed_node_ids' => json_encode([$deletedNode]),
+], ManageResourceQuotas::class), [[], 150, 'overwrite', [], 'overwrite', []]);
+config()->set('pelican-provisioner.allow_all_eggs', 'true');
+as_user('alice');
+check('and still allows no egg', $createOn('de1', $allowedEgg, $publicNode), 'egg_not_allowed');
+ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => null, 'allowed_egg_ids' => null]);
+as_user('alice');
+check('and no node', $createOn('de2', $allowedEgg, $publicNode), 'node_not_allowed');
+ActivityLog::query()->where('id', '>', $lastEntry)->delete();
+reset_state();
+Filament::setCurrentPanel(Filament::getPanel('app'));
 
 section('Default quota');
 
