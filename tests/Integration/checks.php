@@ -1056,6 +1056,14 @@ $confirmDelete = fn (): string => outcome(fn () => $openResizeForm()->set('data.
 node_answers(500);
 check('a refused delete does not save the form', [$confirmDelete(), Server::query()->findOrFail($server->id)->memory], ['allowed', 64]);
 node_answers(204);
+$page = $openResizeForm()->set('data.memory', 128)->call('mountAction', 'delete_server');
+config()->set('pelican-provisioner.can_users_delete_servers', 'false');
+$page->update(calls: [
+    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+    ['method' => 'save', 'params' => [], 'path' => ''],
+]);
+check('nor does a delete that was switched off while the dialog was open', Server::query()->findOrFail($server->id)->memory, 64);
+config()->set('pelican-provisioner.can_users_delete_servers', 'true');
 $listUrl = ListServers::getUrl(panel: 'app');
 $page = $openResizeForm()->call('mountAction', 'delete_server')->update(calls: [
     ['method' => 'callMountedAction', 'params' => [], 'path' => ''],

@@ -186,8 +186,8 @@ class ServerResourcePage extends ServerFormPage
 
     public function save(): void
     {
-        // The delete dialog is inside the element that submits this form, so confirming it also calls save() in the same request. That answered a finished delete with a 404, and saved the typed values after a refused one.
-        if ($this->deleteSubmitted) {
+        // The delete dialog is inside the element that submits this form, so confirming it also calls save() in the same request. That answered a finished delete with a 404, and saved the typed values after a refused one. If deleting was switched off while the dialog was open, the action never runs and the dialog is still mounted.
+        if ($this->deleteSubmitted || filled($this->mountedActions)) {
             return;
         }
 
