@@ -39,6 +39,8 @@ final class SettingsSanitizer
         $allowAll = $this->bool($input['allow_all_eggs'] ?? null);
         $tags = $this->tags($input['deployment_tags'] ?? []);
         $ports = $this->ports($input['deployment_ports'] ?? []);
+        $tagsError = $this->listError('deployment_tags', $input['deployment_tags'] ?? [], $stored);
+        $portsError = $this->listError('deployment_ports', $input['deployment_ports'] ?? [], $stored);
         $eggs = $this->eggs($input['allowed_eggs'] ?? []);
         $defaultQuota = $this->defaultQuota($input);
 
@@ -70,16 +72,12 @@ final class SettingsSanitizer
             $errors['allow_all_eggs'] = 'invalid';
         }
 
-        if ($tags === null) {
-            $errors['deployment_tags'] = 'invalid';
-        } elseif ($tags === [] && $this->tags($stored['deployment_tags'] ?? '') === null) {
-            $errors['deployment_tags'] = 'repair';
+        if ($tagsError !== null) {
+            $errors['deployment_tags'] = $tagsError;
         }
 
-        if ($ports === null) {
-            $errors['deployment_ports'] = 'invalid';
-        } elseif ($ports === [] && $this->ports($stored['deployment_ports'] ?? '') === null) {
-            $errors['deployment_ports'] = 'repair';
+        if ($portsError !== null) {
+            $errors['deployment_ports'] = $portsError;
         }
 
         if ($eggs === null) {
@@ -123,6 +121,25 @@ final class SettingsSanitizer
             'PROVISIONER_GRANT_DISK' => $defaultQuota instanceof Quota ? (string) $defaultQuota->disk : '',
             'PROVISIONER_GRANT_SERVER_LIMIT' => $defaultQuota instanceof Quota && is_int($defaultQuota->serverLimit) ? (string) $defaultQuota->serverLimit : '',
         ];
+    }
+
+    /**
+     * Why a submitted tag or port list is refused, or null when it can be saved. An empty list allows everything, so it must not replace a stored list that cannot be read. The word null in the environment file arrives here as null, so a stored null is unreadable too.
+     *
+     * @param  'deployment_tags'|'deployment_ports'  $key
+     * @param  array<string, mixed>  $stored
+     * @return 'invalid'|'repair'|null
+     */
+    public function listError(string $key, mixed $submitted, array $stored): ?string
+    {
+        $read = $key === 'deployment_tags' ? $this->tags(...) : $this->ports(...);
+        $items = $read($submitted);
+
+        if ($items === null) {
+            return 'invalid';
+        }
+
+        return $items === [] && array_key_exists($key, $stored) && $read($stored[$key]) === null ? 'repair' : null;
     }
 
     /** @param array<string, mixed> $config */
@@ -238,6 +255,7 @@ final class SettingsSanitizer
 
     /**
      * A tag is written to the environment file inside double quotes, where ${NAME} is expanded on load. Allowing $ would let the settings form show other values from that file.
+     * Laravel's env helper also converts a value that is only one of the words below or is wrapped in single quotes. "empty" would come back as no tag, which opens every public node. It looks at the whole list, so a word is fine next to another tag.
      *
      * @return list<string>|null
      */
@@ -253,6 +271,10 @@ final class SettingsSanitizer
             if (strlen($tag) > self::TAG_LENGTH || preg_match('/[\x00-\x1F,\x7F"\\\\$]/', $tag) === 1) {
                 return null;
             }
+        }
+
+        if (preg_match('/^(true|false|empty|null|\((true|false|empty|null)\)|\'.*\')$/i', implode(',', $items)) === 1) {
+            return null;
         }
 
         return $items;

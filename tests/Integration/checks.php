@@ -497,6 +497,42 @@ check('and writes nothing', file_get_contents($environmentFile), $before);
 check('valid settings save', outcome(fn () => $plugin->saveSettings($form)), 'allowed');
 $written = Dotenv::parse((string) file_get_contents($environmentFile));
 check('and reach the environment file', [$written['PROVISIONER_ALLOWED_EGGS'] ?? null, $written['PROVISIONER_ALLOW_ALL_EGGS'] ?? null], [(string) $allowedEgg, 'false']);
+
+$before = file_get_contents($environmentFile);
+$submitSettings = function (array $values, array $stored = []) use ($admin, $environmentFile, $before): array {
+    reset_state($stored);
+    as_user('admin');
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $page = Livewire::actingAs($admin)->test(ListPlugins::class);
+    // rc.2 calls the action exclude_settings.
+    $page->call('mountAction', $page->instance()->getTable()->getAction('settings') === null ? 'exclude_settings' : 'settings', [], ['table' => true, 'recordKey' => 'pelican-provisioner']);
+
+    foreach ($values as $field => $value) {
+        $page->set('mountedActions.0.data.'.$field, $value);
+    }
+
+    $page->call('callMountedAction');
+    $errors = $page->errors()->toArray();
+
+    return [
+        Str::afterLast((string) array_key_first($errors), '.'),
+        array_values($errors)[0][0] ?? '',
+        count((array) $page->get('mountedActions')) === 1 && $page->get('mountedActions.0.data.database_limit') === 7,
+        file_get_contents($environmentFile) === $before,
+    ];
+};
+$refusal = fn (string $field, string $message): array => [$field, trans("pelican-provisioner::strings.settings.$message"), true, true];
+check('an invalid port marks its field and keeps the form open', $submitSettings(['database_limit' => 7, 'deployment_ports' => ['80-90']]), $refusal('deployment_ports', 'deployment_ports_invalid'));
+check('and so does an invalid tag', $submitSettings(['database_limit' => 7, 'deployment_tags' => ['a$b']]), $refusal('deployment_tags', 'deployment_tags_invalid'));
+check('and a tag the environment would read as no tag', $submitSettings(['database_limit' => 7, 'deployment_tags' => ['empty']]), $refusal('deployment_tags', 'deployment_tags_invalid'));
+check('and emptying a list that cannot be read', $submitSettings(['database_limit' => 7], ['deployment_tags' => null]), $refusal('deployment_tags', 'list_unreadable'));
+check('valid tags and ports still save from the form', $submitSettings(['database_limit' => 7, 'deployment_tags' => ['empty', 'eu'], 'deployment_ports' => ['25565', '25570-25575']]), ['', '', false, false]);
+$written = Dotenv::parse((string) file_get_contents($environmentFile));
+check('and reach the environment file as entered', [$written['PROVISIONER_DEPLOYMENT_TAGS'] ?? null, $written['PROVISIONER_DEPLOYMENT_PORTS'] ?? null], ['empty,eu', '25565,25570-25575']);
+file_put_contents($environmentFile, $before);
+reset_state();
+Filament::setCurrentPanel(Filament::getPanel('app'));
+
 $original = app()->environmentFile();
 app()->loadEnvironmentFrom('.env.does-not-exist');
 check('a failed write is reported instead of thrown', outcome(fn () => $plugin->saveSettings($form)), 'allowed');

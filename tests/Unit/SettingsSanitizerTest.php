@@ -27,6 +27,18 @@ function storedSettings(): array
     ];
 }
 
+/** What the config file makes of the tags when this value is in the environment. */
+function tagsReadBack(string $value): mixed
+{
+    $_SERVER['PROVISIONER_DEPLOYMENT_TAGS'] = $value;
+
+    try {
+        return (require dirname(__DIR__, 2).'/config/pelican-provisioner.php')['deployment_tags'];
+    } finally {
+        unset($_SERVER['PROVISIONER_DEPLOYMENT_TAGS']);
+    }
+}
+
 it('treats the string false as false', function () {
     $settings = sanitizer()->fromConfig([
         'database_limit' => '0',
@@ -158,6 +170,32 @@ it('refuses tags the environment loader would expand', function () {
     expect(sanitizer()->tags('${SOME_VALUE}'))->toBeNull()
         ->and(sanitizer()->tags('$SOME_VALUE'))->toBeNull()
         ->and(sanitizer()->tags(['eu-west', 'EU (West) #2']))->toBe(['eu-west', 'EU (West) #2']);
+});
+
+it('refuses a tag list that env() would read back as something else', function (string $tags) {
+    expect(sanitizer()->tags(explode(',', $tags)))->toBeNull();
+})->with(['true', 'False', '(true)', '(false)', 'null', '(NULL)', 'empty', 'Empty', '(empty)', "'eu'", "''", "'eu','us'"]);
+
+it('accepts every other tag list, because env() only converts a complete value', function (string $tags) {
+    $stored = tagsReadBack($tags);
+
+    expect(sanitizer()->tags(explode(',', $tags)))->toBe(explode(',', $tags))
+        ->and(sanitizer()->tags($stored))->toBe(explode(',', $tags));
+})->with(['user_creatable_servers', 'true,eu', 'eu,empty', 'null,null', 'trueish', 'empty nodes', '(empty', "it's #1", "'", "'eu',us"]);
+
+it('turns creation off when the stored tags are a word env() converts', function (string $word) {
+    $stored = tagsReadBack($word);
+
+    expect(sanitizer()->fromConfig(['deployment_tags' => $stored] + storedSettings())->createUsable)->toBeFalse()
+        ->and(sanitizer()->listError('deployment_tags', [], ['deployment_tags' => $stored]))->toBe('repair');
+})->with(['true', 'false', 'null', 'empty', '(EMPTY)']);
+
+it('still reads an empty tag setting as every public node', function () {
+    $stored = tagsReadBack('');
+
+    expect(sanitizer()->fromConfig(['deployment_tags' => $stored] + storedSettings()))
+        ->createUsable->toBeTrue()
+        ->tags->toBe([]);
 });
 
 it('writes only safe environment values', function () {

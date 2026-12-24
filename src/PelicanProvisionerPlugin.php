@@ -133,12 +133,14 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
                         ->label(trans('pelican-provisioner::strings.settings.tags'))
                         ->helperText(trans('pelican-provisioner::strings.settings.tags_help'))
                         ->splitKeys(['Tab', ','])
+                        ->rules([self::listRule('deployment_tags')])
                         ->columnSpanFull(),
                     TagsInput::make('deployment_ports')
                         ->label(trans('pelican-provisioner::strings.settings.ports'))
                         ->placeholder('25565-25575')
                         ->helperText(trans('pelican-provisioner::strings.settings.ports_help'))
                         ->splitKeys(['Tab', ','])
+                        ->rules([self::listRule('deployment_ports')])
                         ->columnSpanFull(),
                     Toggle::make('allow_all_eggs')
                         ->label(trans('pelican-provisioner::strings.settings.allow_all_eggs'))
@@ -192,6 +194,22 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             ->title(trans('pelican-provisioner::strings.notifications.settings_saved'))
             ->success()
             ->send();
+    }
+
+    /**
+     * saveSettings refuses the same values, but by then the dialog is closed and every edit is lost.
+     *
+     * @param  'deployment_tags'|'deployment_ports'  $name
+     */
+    private static function listRule(string $name): Closure
+    {
+        return fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($name): void {
+            $error = (new SettingsSanitizer())->listError($name, $value, (array) config('pelican-provisioner'));
+
+            if ($error !== null) {
+                $fail(trans('pelican-provisioner::strings.settings.'.($error === 'repair' ? 'list_unreadable' : $name.'_invalid')));
+            }
+        };
     }
 
     private function defaultQuotaField(string $name, string $label, ?string $suffix = null): TextInput
