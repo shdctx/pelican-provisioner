@@ -40,7 +40,7 @@ class ServerResourcePage extends ServerFormPage
     protected static ?int $navigationSort = 20;
 
     // Not public, so it is gone with the request and the browser cannot set it.
-    private bool $deleteSubmitted = false;
+    private bool $dialogConfirmed = false;
 
     public static function getNavigationLabel(): string
     {
@@ -146,7 +146,6 @@ class ServerResourcePage extends ServerFormPage
                 ->modalDescription(trans('pelican-provisioner::strings.modals.delete_server_warning'))
                 ->modalSubmitActionLabel(trans('pelican-provisioner::strings.modals.delete_server'))
                 ->action(function (ServerProvisioner $provisioner): mixed {
-                    $this->deleteSubmitted = true;
                     $server = $this->getRecord();
                     $serverList = ListServers::getUrl(panel: 'app');
 
@@ -184,10 +183,18 @@ class ServerResourcePage extends ServerFormPage
         ];
     }
 
+    /** Filament calls this when a dialog is confirmed, even if its action is not available any more and does not run. */
+    public function callMountedAction(array $arguments = []): mixed
+    {
+        $this->dialogConfirmed = true;
+
+        return parent::callMountedAction($arguments);
+    }
+
     public function save(): void
     {
-        // The delete dialog is inside the element that submits this form, so confirming it also calls save() in the same request. That answered a finished delete with a 404, and saved the typed values after a refused one. If deleting was switched off while the dialog was open, the action never runs and the dialog is still mounted.
-        if ($this->deleteSubmitted || filled($this->mountedActions)) {
+        // The delete dialog is inside the element that submits this form, so confirming it also calls save() in the same request. That answered a finished delete with a 404, and saved the typed values after a refused one.
+        if ($this->dialogConfirmed) {
             return;
         }
 
