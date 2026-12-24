@@ -779,6 +779,43 @@ check('and stores nothing', ResourceQuota::query()->where('user_id', $qadmin->id
 check('the largest limit is stored', [outcome(fn () => $enterQuota(2_147_483_647)), ResourceQuota::query()->where('user_id', $qadmin->id)->value('memory')], ['allowed', 2_147_483_647]);
 ResourceQuota::query()->where('user_id', $qadmin->id)->delete();
 
+$amounts = ['cpu', 'memory', 'disk', 'server_limit'];
+$oldQuota = ResourceQuota::query()->where('user_id', $alice->id)->firstOrFail();
+$editOldQuota = function (array $page, array $changes) use ($admin, $amounts, $oldQuota): array {
+    $oldQuota->update(array_fill_keys($amounts, 4_294_967_295) + ['allow_all_eggs' => false]);
+    $form = Livewire::actingAs($admin)->test(...$page)
+        ->call('loadTable')
+        ->mountAction(TestAction::make('edit')->table($oldQuota));
+
+    foreach ($changes as $field => $value) {
+        $form->set("mountedActions.0.data.$field", $value);
+    }
+
+    $form->call('callMountedAction');
+
+    return [
+        array_map(fn (string $field): string => Str::afterLast($field, '.'), array_keys($form->errors()->toArray())),
+        array_values($oldQuota->refresh()->only($amounts)),
+    ];
+};
+foreach ([
+    'quota list' => [ManageResourceQuotas::class],
+    'user page' => [ResourceQuotaRelationManager::class, ['ownerRecord' => $alice, 'pageClass' => EditUser::class]],
+] as $place => $page) {
+    check("amounts from an older version may stay when edited on the $place", $editOldQuota($page, ['cpu' => 100]), [[], [100, 4_294_967_295, 4_294_967_295, 4_294_967_295]]);
+    check("but cannot be raised on the $place", $editOldQuota($page, array_fill_keys($amounts, 4_294_967_296)), [$amounts, array_fill(0, 4, 4_294_967_295)]);
+}
+$oldQuota->update(['memory' => 100]);
+check('a smaller amount cannot be raised above the maximum', (function () use ($admin, $oldQuota): array {
+    $form = Livewire::actingAs($admin)->test(ManageResourceQuotas::class)
+        ->call('loadTable')
+        ->mountAction(TestAction::make('edit')->table($oldQuota))
+        ->set('mountedActions.0.data.memory', 2_147_483_648)
+        ->call('callMountedAction');
+
+    return [count($form->errors()), $oldQuota->refresh()->memory];
+})(), [1, 100]);
+
 section('Create form, used normally');
 
 $openCreateForm = function (int $eggId, string $name) use ($alice) {

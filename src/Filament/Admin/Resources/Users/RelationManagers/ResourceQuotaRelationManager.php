@@ -16,7 +16,6 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
-use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\ResourceQuotaResource;
 use PelicanProvisioner\Models\QuotaBan;
 use PelicanProvisioner\Models\ResourceQuota;
@@ -104,7 +103,7 @@ class ResourceQuotaRelationManager extends RelationManager
                 ->required()
                 ->integer()
                 ->minValue(0)
-                ->maxValue(ResourceAmounts::ABSOLUTE_MAX)
+                ->maxValue(ResourceQuotaResource::amountMaximum('cpu'))
                 ->rules([ResourceQuotaResource::amountRule()])
                 ->suffix('%'),
             TextInput::make('memory')
@@ -113,7 +112,7 @@ class ResourceQuotaRelationManager extends RelationManager
                 ->required()
                 ->integer()
                 ->minValue(0)
-                ->maxValue(ResourceAmounts::ABSOLUTE_MAX)
+                ->maxValue(ResourceQuotaResource::amountMaximum('memory'))
                 ->rules([ResourceQuotaResource::amountRule()])
                 ->suffix(config('panel.use_binary_prefix') ? 'MiB' : 'MB'),
             TextInput::make('disk')
@@ -122,7 +121,7 @@ class ResourceQuotaRelationManager extends RelationManager
                 ->required()
                 ->integer()
                 ->minValue(0)
-                ->maxValue(ResourceAmounts::ABSOLUTE_MAX)
+                ->maxValue(ResourceQuotaResource::amountMaximum('disk'))
                 ->rules([ResourceQuotaResource::amountRule()])
                 ->suffix(config('panel.use_binary_prefix') ? 'MiB' : 'MB'),
             TextInput::make('server_limit')
@@ -131,7 +130,7 @@ class ResourceQuotaRelationManager extends RelationManager
                 ->required()
                 ->integer()
                 ->minValue(0)
-                ->maxValue(ResourceAmounts::ABSOLUTE_MAX)
+                ->maxValue(ResourceQuotaResource::amountMaximum('server_limit'))
                 ->rules([ResourceQuotaResource::amountRule()])
                 ->formatStateUsing(ResourceQuotaResource::serverLimitState()),
             ...ResourceQuotaResource::allowlistFields(),
