@@ -26,10 +26,12 @@ use Filament\Notifications\NotificationMailbox;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -405,6 +407,36 @@ check('and the log names the connection error without the address', [str_contain
 node_answers(404);
 check('a 404 on delete means the node has nothing left', outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'allowed');
 check('and removes the panel row', Server::query()->whereKey($server->id)->exists(), false);
+
+section('Placing servers of different users');
+
+reset_state(['allowed_eggs' => $usableEggs]);
+$freeDuringCall = null;
+Http::fake(function () use (&$freeDuringCall) {
+    $freeDuringCall ??= (int) DB::selectOne("SELECT IS_FREE_LOCK('pp_placement') AS free")->free;
+
+    return Http::response('', 204);
+});
+check('a create works while the node is watched', outcome(fn () => create_server('pl1', $allowedEgg)), 'allowed');
+Http::swap(new HttpFactory(app('events')));
+check('the placement lock is free again when the node is called', $freeDuringCall, 1);
+config()->set('pelican-provisioner.deployment_ports', '30000-30010');
+check('and after a create that found no port', [
+    outcome(fn () => create_server('pl2', $allowedEgg)),
+    (int) DB::selectOne("SELECT IS_FREE_LOCK('pp_placement') AS free")->free,
+], ['no_viable_allocation_found', 1]);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+$existing = create_server('pl3', $allowedEgg);
+$steal = true;
+Server::created(function (Server $server) use (&$steal, $existing): void {
+    if ($steal) {
+        $steal = false;
+        Allocation::query()->whereKey($server->allocation_id)->update(['server_id' => $existing->id]);
+    }
+});
+check('a port the admin area takes in between refuses the server', outcome(fn () => create_server('pl4', $allowedEgg)), 'busy');
+check('and leaves only the first server', Server::query()->pluck('name')->all(), ['pl3']);
 
 section('Create button');
 
