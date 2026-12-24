@@ -595,6 +595,18 @@ check('and still allows no egg', $createOn('de1', $allowedEgg, $publicNode), 'eg
 ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => null, 'allowed_egg_ids' => null]);
 as_user('alice');
 check('and no node', $createOn('de2', $allowedEgg, $publicNode), 'node_not_allowed');
+$raced = false;
+QuotaBan::creating(function (QuotaBan $ban) use (&$raced, $bob): void {
+    if (!$raced && $ban->user_id === $bob->id) {
+        $raced = true;
+        DB::table('provisioner_quota_bans')->insert(['user_id' => $bob->id, 'created_at' => now(), 'updated_at' => now()]);
+    }
+});
+check('two administrators can ban the same user at the same moment', [
+    outcome(fn () => Livewire::actingAs(as_user('admin'))->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $bob, 'pageClass' => EditUser::class])->call('mountAction', 'ban', [], ['table' => true])->call('callMountedAction')),
+    $raced,
+    QuotaBan::query()->where('user_id', $bob->id)->count(),
+], ['allowed', true, 1]);
 ActivityLog::query()->where('id', '>', $lastEntry)->delete();
 reset_state();
 Filament::setCurrentPanel(Filament::getPanel('app'));
