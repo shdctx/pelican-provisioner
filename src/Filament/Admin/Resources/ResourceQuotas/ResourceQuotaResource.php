@@ -310,6 +310,8 @@ class ResourceQuotaResource extends Resource
                     : trans('pelican-provisioner::strings.admin.nodes_help'))
                 ->options(fn (): array => self::nodeOptions())
                 ->disabled(fn (?ResourceQuota $record): bool => self::namesForeignNode($record))
+                // A locked list holds nodes that are not among the options. It is not saved, so it must not block the other fields either.
+                ->validatedWhenNotDehydrated(false)
                 ->multiple()
                 ->searchable()
                 ->preload(false)
