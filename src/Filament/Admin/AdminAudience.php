@@ -53,15 +53,16 @@ final class AdminAudience
             return;
         }
 
-        $like = addcslashes($search, '\\%_').'%';
+        // The panel stores both columns in lower case, and only MySQL and PostgreSQL have an escape character by default.
+        $like = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
         $withEmail = self::canSeeEmails();
 
         $query->whereHas('user', function (Builder $user) use ($like, $withEmail): void {
             $user->where(function (Builder $nested) use ($like, $withEmail): void {
-                $nested->where('username', 'like', $like);
+                $nested->whereRaw("username like ? escape '!'", [$like]);
 
                 if ($withEmail) {
-                    $nested->orWhere('email', 'like', $like);
+                    $nested->orWhereRaw("email like ? escape '!'", [$like]);
                 }
             });
         });

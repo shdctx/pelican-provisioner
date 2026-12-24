@@ -1110,6 +1110,47 @@ ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 1, 'memory' => 1
 check('a change without a signed-in user is credited to the system', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_added')->latest('id')->first()?->properties?->get('actor'), 'system');
 reset_state();
 
+section('Searching the quota list');
+
+reset_state();
+as_user('admin');
+config()->set('database.connections.search_check', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+$usernames = ['john_doe', 'johnxdoe', 'wow!%'];
+foreach ([null, 'search_check'] as $connection) {
+    if ($connection !== null) {
+        Schema::connection($connection)->create('users', function (Blueprint $table): void {
+            $table->increments('id');
+            $table->string('username');
+            $table->string('email');
+        });
+        Schema::connection($connection)->create('provisioner_quotas', fn (Blueprint $table) => $table->unsignedInteger('user_id'));
+    }
+
+    foreach ($usernames as $index => $username) {
+        $userId = $connection === null
+            ? app(UserCreationService::class)->handle(['email' => "find_{$index}@integration.test", 'username' => $username, 'password' => Str::random(32)])->id
+            : DB::connection($connection)->table('users')->insertGetId(['username' => $username, 'email' => "find_{$index}@integration.test"]);
+        DB::connection($connection)->table('provisioner_quotas')->insert(['user_id' => $userId] + ($connection === null ? ['cpu' => 1, 'memory' => 1, 'disk' => 1] : []));
+    }
+
+    $found = function (string $search) use ($connection): array {
+        $quotas = ResourceQuota::on($connection);
+        AdminAudience::matchingUsers($quotas, $search);
+
+        return User::on($connection)->whereIn('id', $quotas->pluck('user_id'))->orderBy('id')->pluck('username')->all();
+    };
+    $database = DB::connection($connection)->getDriverName();
+    check("a name with an underscore is found literally on $database", $found('john_doe'), ['john_doe']);
+    check("an email with an underscore is found on $database", $found('find_1@'), ['johnxdoe']);
+    check("capital letters do not matter on $database", $found('John'), ['john_doe', 'johnxdoe']);
+    check("a search for the escape character works on $database", $found('wow!%'), ['wow!%']);
+    check("a lone wildcard matches nobody on $database", $found('%'), []);
+}
+foreach ($usernames as $username) {
+    User::query()->where('username', $username)->first()?->delete();
+}
+DB::purge('search_check');
+
 section('Audit trail');
 
 reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
