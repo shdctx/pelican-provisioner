@@ -28,6 +28,7 @@ return [
     'resource_help' => 'You can use at most what you have left. The limit is checked again when the server is created.',
     'resource_help_unlimited' => 'Your quota sets no limit here. 0 means unlimited.',
     'resource_page' => 'Resources',
+    'install_failed_help' => 'The installation failed, so this server cannot be resized. Delete it to get its quota back.',
     'steps' => [
         'details' => 'Server',
         'details_help' => 'Name it and choose what it runs.',

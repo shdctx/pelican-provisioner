@@ -201,6 +201,18 @@ final class ServerProvisioner
         }
     }
 
+    /**
+     * The panel counts a failed install as a conflict state like a suspension or a transfer. Refusing it here would keep the quota and the port on a server that never ran, so a failed install stays deletable unless something else blocks it.
+     */
+    public static function canBeDeleted(Server $server): bool
+    {
+        if (!$server->isFailedInstall()) {
+            return !$server->isInConflictState();
+        }
+
+        return !$server->node->isUnderMaintenance() && $server->transfer === null;
+    }
+
     public function delete(Server $server): void
     {
         $actor = $this->actor();
@@ -230,7 +242,7 @@ final class ServerProvisioner
 
                 $this->assertOwner($actor, $locked, 'delete');
 
-                if ($locked->isInConflictState()) {
+                if (!self::canBeDeleted($locked)) {
                     $this->deny($actor, $locked, 'delete', 'conflict_state');
                 }
 
