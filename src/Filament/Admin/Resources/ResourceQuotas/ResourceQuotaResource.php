@@ -370,7 +370,7 @@ class ResourceQuotaResource extends Resource
             try {
                 QuotaLimits::parse($value);
             } catch (InvalidResourceAmountException) {
-                $fail(trans('pelican-provisioner::strings.admin.invalid_quota'));
+                $fail(trans('pelican-provisioner::strings.admin.invalid_quota', ['max' => ResourceAmounts::ABSOLUTE_MAX]));
             }
         };
     }

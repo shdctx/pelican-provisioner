@@ -126,7 +126,7 @@ return [
         'banned_at' => 'Banned',
         'banned_user' => 'This user is banned from creating, resizing, and deleting servers.',
         'cannot_target' => 'You cannot manage a quota for this user.',
-        'invalid_quota' => 'Enter a whole number from 0 to 4294967295.',
+        'invalid_quota' => 'Enter a whole number from 0 to :max.',
         'egg_mode' => 'Egg access',
         'egg_mode_help' => 'The global rules are the eggs from the plugin settings. Add can include eggs those settings leave out. Remove takes eggs away from this user. Replace ignores the plugin list.',
         'node_mode' => 'Node access',
