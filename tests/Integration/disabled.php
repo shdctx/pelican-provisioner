@@ -52,7 +52,10 @@ $open = function (string $username, string $path): int {
 
     return app(Kernel::class)->handle(Request::create('http://panel'.$path))->getStatusCode();
 };
+// The list asks the node for the server's state. Panel rc.2 cannot read the empty answer of the stand-in, but it can read a refusal.
+node_answers(404);
 check('the server list opens', $open('alice', '/'), 200);
+node_answers(204);
 check('the create page is closed', $open('alice', '/create-server'), 403);
 
 as_user('alice');
