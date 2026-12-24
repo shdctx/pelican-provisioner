@@ -725,7 +725,7 @@ section('Resize form, used normally');
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $server = mark_installed(create_server('rz', $allowedEgg));
-$openResizeForm = function () use ($server, $alice) {
+$openResizeForm = function () use (&$server, $alice) {
     as_user('alice');
     Filament::setCurrentPanel(Filament::getPanel('server'));
     Filament::setTenant(Server::query()->findOrFail($server->id));
@@ -1043,6 +1043,26 @@ $limitsBefore = $history('user:provisioner.quota');
 $aliceQuota->forceFill(['server_limit' => 0])->save();
 $aliceQuota->forceFill(['server_limit' => null])->save();
 check('a server limit of 0 instead of none, or back, writes no entry', $history('user:provisioner.quota') - $limitsBefore, 0);
+
+section('Delete dialog');
+
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+$server = mark_installed(create_server('dd', $allowedEgg));
+// Confirming the dialog sends both calls in one request, because the dialog is inside the form.
+$confirmDelete = fn (): string => outcome(fn () => $openResizeForm()->set('data.memory', 128)->call('mountAction', 'delete_server')->update(calls: [
+    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+    ['method' => 'save', 'params' => [], 'path' => ''],
+]));
+node_answers(500);
+check('a refused delete does not save the form', [$confirmDelete(), Server::query()->findOrFail($server->id)->memory], ['allowed', 64]);
+node_answers(204);
+$listUrl = ListServers::getUrl(panel: 'app');
+$page = $openResizeForm()->call('mountAction', 'delete_server')->update(calls: [
+    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+    ['method' => 'save', 'params' => [], 'path' => ''],
+]);
+check('a confirmed delete returns to the server list', [$page->effects['redirect'] ?? null, Server::query()->whereKey($server->id)->exists()], [$listUrl, false]);
+
 reset_state();
 ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => null, 'allowed_egg_ids' => null]);
 

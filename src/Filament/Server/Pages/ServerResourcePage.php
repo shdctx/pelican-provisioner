@@ -39,6 +39,9 @@ class ServerResourcePage extends ServerFormPage
 
     protected static ?int $navigationSort = 20;
 
+    // Not public, so it is gone with the request and the browser cannot set it.
+    private bool $deleteSubmitted = false;
+
     public static function getNavigationLabel(): string
     {
         return trans('pelican-provisioner::strings.resource_page');
@@ -143,6 +146,7 @@ class ServerResourcePage extends ServerFormPage
                 ->modalDescription(trans('pelican-provisioner::strings.modals.delete_server_warning'))
                 ->modalSubmitActionLabel(trans('pelican-provisioner::strings.modals.delete_server'))
                 ->action(function (ServerProvisioner $provisioner): mixed {
+                    $this->deleteSubmitted = true;
                     $server = $this->getRecord();
                     $serverList = ListServers::getUrl(panel: 'app');
 
@@ -182,6 +186,11 @@ class ServerResourcePage extends ServerFormPage
 
     public function save(): void
     {
+        // The delete dialog is inside the element that submits this form, so confirming it also calls save() in the same request. That answered a finished delete with a 404, and saved the typed values after a refused one.
+        if ($this->deleteSubmitted) {
+            return;
+        }
+
         $data = $this->form->getState();
 
         try {
