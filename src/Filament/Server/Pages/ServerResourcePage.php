@@ -259,7 +259,7 @@ class ServerResourcePage extends ServerFormPage
                 $typed = is_numeric($state) ? (int) $state : 0;
 
                 return trans('pelican-provisioner::strings.widget.remaining', [
-                    'amount' => max(0, $bounds['share'] - $typed).$suffix,
+                    'amount' => max(0, $bounds['share'] - $typed).($name === 'cpu' ? '' : ' ').$suffix,
                 ]);
             });
     }

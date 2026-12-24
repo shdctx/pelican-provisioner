@@ -1191,6 +1191,8 @@ use_up_changes($alice);
 check('a delete over the rate limit asks to wait a few minutes', $deleteThroughPage(), ['Too many changes in a short time. Wait a few minutes and try again.']);
 check('and none of them removed the server', Server::query()->whereKey($server->id)->exists(), true);
 clear_rate_limits();
+$html = $openResizeForm()->set('data.cpu', 50)->set('data.memory', 48)->html();
+check('the hint has a space before the unit but not before the percent sign', [preg_match('/\b2000 Mi?B left/', $html), preg_match('/\b150% left/', $html)], [1, 1]);
 $page = $openResizeForm()->set('data.memory', 999999)->call('save');
 check('a size over the quota is refused with the right limit', $page->errors()->toArray()['data.memory'][0] ?? null, 'The memory may not be greater than 2048.');
 ResourceQuota::query()->where('user_id', $alice->id)->update(['memory' => 64]);
