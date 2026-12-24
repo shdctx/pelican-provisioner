@@ -47,6 +47,7 @@ use PelicanProvisioner\Filament\Server\Pages\ServerResourcePage;
 use PelicanProvisioner\Models\QuotaBan;
 use PelicanProvisioner\Models\ResourceQuota;
 use PelicanProvisioner\PelicanProvisionerPlugin;
+use PelicanProvisioner\Services\NamedLock;
 use PelicanProvisioner\Services\QuotaAccess;
 use PelicanProvisioner\Services\UsageQuery;
 use PelicanProvisioner\Services\UserLock;
@@ -988,7 +989,7 @@ ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => null
 
 section('Cache lock on databases other than MySQL');
 
-$lock = new UserLock(DB::connection('sqlite'), app('cache'));
+$lock = new UserLock(new NamedLock(DB::connection('sqlite'), app('cache')));
 $passedThrough = false;
 try {
     $lock->run(987654, fn () => throw new QuotaViolationException(QuotaResource::Cpu));
