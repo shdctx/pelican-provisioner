@@ -979,6 +979,14 @@ check('a size over the quota is refused with the right limit', $page->errors()->
 ResourceQuota::query()->where('user_id', $alice->id)->update(['memory' => 64]);
 $page = $openResizeForm()->set('data.memory', 100)->call('save');
 check('an owner over quota can shrink through the form', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->memory], [[], 100]);
+ResourceQuota::query()->where('user_id', $alice->id)->update(['memory' => 0]);
+Server::query()->whereKey($server->id)->update(['memory' => 3_000_000_000]);
+$page = $openResizeForm();
+check('an old size above the maximum still shows as unlimited', str_contains($page->html(), trans('pelican-provisioner::strings.unlimited')) && !str_contains($page->html(), 'B left'), true);
+$page->set('data.cpu', 60)->call('save');
+check('and may stay when something else is resized', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->only(['cpu', 'memory'])], [[], ['cpu' => 60, 'memory' => 3_000_000_000]]);
+$page = $openResizeForm()->set('data.memory', 3_000_000_001)->call('save');
+check('but cannot grow', [array_keys($page->errors()->toArray()), Server::query()->findOrFail($server->id)->memory], [['data.memory'], 3_000_000_000]);
 
 section('Pages render for their intended users');
 
