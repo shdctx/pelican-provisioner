@@ -72,7 +72,7 @@ return [
         'unknown_server_creation_error' => 'Something went wrong. Ask an administrator to check the panel log.',
         'settings_saved' => 'Settings saved',
         'settings_invalid' => 'Settings were not saved',
-        'settings_not_written' => 'Fix the highlighted values. Nothing was written.',
+        'settings_not_written' => 'At least one value is invalid. Nothing was written.',
         'settings_write_failed' => 'The settings could not be written to the environment file. Check the panel log.',
         'settings_invalid_stored' => 'The saved plugin settings are invalid. Creation stays off until you save a valid configuration.',
         'default_quota_invalid_stored' => 'The saved default quota is invalid. Users without an override cannot create servers until you save it again. Overrides still apply.',

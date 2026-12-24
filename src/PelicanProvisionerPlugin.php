@@ -153,6 +153,7 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
                         ->options(fn (): array => Egg::query()->orderBy('name')->pluck('name', 'id')->all())
                         ->searchable()
                         ->multiple()
+                        ->maxItems(SettingsSanitizer::EGG_LIMIT)
                         ->preload(false)
                         ->columnSpanFull(),
                 ]),

@@ -37,6 +37,7 @@ use Livewire\Livewire;
 use PelicanProvisioner\Domain\ProvisioningException;
 use PelicanProvisioner\Domain\QuotaResource;
 use PelicanProvisioner\Domain\QuotaViolationException;
+use PelicanProvisioner\Domain\SettingsSanitizer;
 use PelicanProvisioner\Filament\Admin\Resources\QuotaBans\Pages\ManageQuotaBans;
 use PelicanProvisioner\Filament\Admin\Resources\QuotaBans\QuotaBanResource;
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\Pages\ManageResourceQuotas;
@@ -529,6 +530,24 @@ check('and emptying a list that cannot be read', $submitSettings(['database_limi
 check('valid tags and ports still save from the form', $submitSettings(['database_limit' => 7, 'deployment_tags' => ['empty', 'eu'], 'deployment_ports' => ['25565', '25570-25575']]), ['', '', false, false]);
 $written = Dotenv::parse((string) file_get_contents($environmentFile));
 check('and reach the environment file as entered', [$written['PROVISIONER_DEPLOYMENT_TAGS'] ?? null, $written['PROVISIONER_DEPLOYMENT_PORTS'] ?? null], ['empty,eu', '25565,25570-25575']);
+file_put_contents($environmentFile, $before);
+$manyEggs = [];
+foreach (range(1, 150) as $number) {
+    $egg = Egg::query()->findOrFail($allowedEgg)->replicate()->forceFill(['uuid' => (string) Str::uuid(), 'name' => "Many $number"]);
+    $egg->save();
+    $manyEggs[] = (int) $egg->id;
+}
+check('more than 100 eggs save from the form', $submitSettings(['database_limit' => 7, 'allowed_eggs' => $manyEggs]), ['', '', false, false]);
+$written = Dotenv::parse((string) file_get_contents($environmentFile));
+check('and read back complete', (new SettingsSanitizer())->eggs($written['PROVISIONER_ALLOWED_EGGS'] ?? null), $manyEggs);
+file_put_contents($environmentFile, $before);
+[$field, , $open, $unchanged] = $submitSettings(['database_limit' => 7, 'allowed_eggs' => array_fill(0, SettingsSanitizer::EGG_LIMIT + 1, $allowedEgg)]);
+check('too many eggs mark the field and keep the form open', [$field, $open, $unchanged], ['allowed_eggs', true, true]);
+Egg::query()->whereKey($manyEggs)->delete();
+$longest = range(2_147_483_647 - SettingsSanitizer::EGG_LIMIT + 1, 2_147_483_647);
+$plugin->saveSettings(['allowed_eggs' => $longest] + $form);
+$written = Dotenv::parse((string) file_get_contents($environmentFile));
+check('the longest possible egg list reads back complete', (new SettingsSanitizer())->eggs($written['PROVISIONER_ALLOWED_EGGS'] ?? null) === $longest, true);
 file_put_contents($environmentFile, $before);
 reset_state();
 Filament::setCurrentPanel(Filament::getPanel('app'));

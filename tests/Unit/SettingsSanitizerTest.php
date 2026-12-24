@@ -198,6 +198,15 @@ it('still reads an empty tag setting as every public node', function () {
         ->tags->toBe([]);
 });
 
+it('accepts far more eggs than tags or ports', function () {
+    $ids = range(1, SettingsSanitizer::EGG_LIMIT);
+
+    expect(sanitizer()->eggs($ids))->toBe($ids)
+        ->and(sanitizer()->eggs(implode(',', $ids)))->toBe($ids)
+        ->and(sanitizer()->eggs([...$ids, SettingsSanitizer::EGG_LIMIT + 1]))->toBeNull()
+        ->and(sanitizer()->tags(array_map(strval(...), range(1, 101))))->toBeNull();
+});
+
 it('writes only safe environment values', function () {
     $environment = sanitizer()->toEnvironment([
         'database_limit' => '1',

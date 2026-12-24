@@ -11,6 +11,9 @@ final class SettingsSanitizer
 {
     public const int LIST_LIMIT = 100;
 
+    /** Above any real panel. The list still fits into one environment variable, which Linux caps at 128 KiB when the panel starts a process. */
+    public const int EGG_LIMIT = 10_000;
+
     public const int TAG_LENGTH = 100;
 
     public const int PORT_MIN = 1;
@@ -301,7 +304,7 @@ final class SettingsSanitizer
     /** @return list<int>|null */
     public function eggs(mixed $value): ?array
     {
-        $items = $this->items($value);
+        $items = $this->items($value, self::EGG_LIMIT);
 
         if ($items === null) {
             return null;
@@ -345,7 +348,7 @@ final class SettingsSanitizer
     }
 
     /** @return list<string>|null */
-    private function items(mixed $value): ?array
+    private function items(mixed $value, int $limit = self::LIST_LIMIT): ?array
     {
         if (is_string($value)) {
             if (strpbrk($value, "\r\n\0") !== false) {
@@ -355,7 +358,7 @@ final class SettingsSanitizer
             $value = $value === '' ? [] : explode(',', $value);
         }
 
-        if (!is_array($value) || count($value) > self::LIST_LIMIT) {
+        if (!is_array($value) || count($value) > $limit) {
             return null;
         }
 
