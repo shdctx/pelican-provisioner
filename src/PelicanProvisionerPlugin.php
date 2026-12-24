@@ -16,7 +16,9 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
+use Filament\Pages\Page;
 use Filament\Panel;
+use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Illuminate\Support\Env;
 use PelicanProvisioner\Domain\DefaultQuota;
@@ -40,7 +42,11 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
 
     public function register(Panel $panel): void
     {
-        $id = str($panel->getId())->title();
+        $id = str($panel->getId())->title()->toString();
+
+        if ($panel->hasCachedComponents() && $this->isMissingFrom($panel, $id)) {
+            $panel->clearCachedComponents();
+        }
 
         $panel->discoverPages(plugin_path($this->getId(), "src/Filament/$id/Pages"), "PelicanProvisioner\\Filament\\$id\\Pages");
         $panel->discoverResources(plugin_path($this->getId(), "src/Filament/$id/Resources"), "PelicanProvisioner\\Filament\\$id\\Resources");
@@ -210,6 +216,19 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             ->title(trans('pelican-provisioner::strings.notifications.settings_saved'))
             ->success()
             ->send();
+    }
+
+    /**
+     * The panel image caches the components of every plugin when it starts. Enabling this plugin afterwards leaves its pages out of that cache, and discovery then adds nothing until the next start.
+     */
+    private function isMissingFrom(Panel $panel, string $id): bool
+    {
+        $pages = [];
+        $resources = [];
+        $panel->discoverComponents(Page::class, $pages, plugin_path($this->getId(), "src/Filament/$id/Pages"), "PelicanProvisioner\\Filament\\$id\\Pages");
+        $panel->discoverComponents(Resource::class, $resources, plugin_path($this->getId(), "src/Filament/$id/Resources"), "PelicanProvisioner\\Filament\\$id\\Resources");
+
+        return array_diff($pages, $panel->getPages()) !== [] || array_diff($resources, $panel->getResources()) !== [];
     }
 
     /**

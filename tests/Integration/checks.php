@@ -29,6 +29,7 @@ use Filament\Notifications\NotificationMailbox;
 use Illuminate\Cache\ArrayLock;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Contracts\Http\Kernel;
+use Filament\Panel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
@@ -535,6 +536,41 @@ ResourceQuota::query()->where('user_id', $alice->id)->update(['allowed_egg_ids' 
 as_user('alice');
 check('a quota that adds its own egg is offered the form', app(QuotaAccess::class)->canChooseAnEgg($alice->id), true);
 ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => null, 'allowed_egg_ids' => null]);
+
+section('Enabling the plugin while the panel has cached its components');
+
+reset_state(['allowed_eggs' => $usableEggs]);
+$componentCache = config('filament.cache_path');
+config()->set('filament.cache_path', '/tmp/provisioner-components');
+$startedWithout = fn (string $id): Panel => tap(Panel::make()->id($id))->cacheComponents();
+$enable = fn (Panel $panel): Panel => $panel->plugin(new PelicanProvisionerPlugin());
+check('the user pages are registered', in_array(CreateServerPage::class, $enable($startedWithout('app'))->getPages(), true), true);
+check('and the server pages', in_array(ServerResourcePage::class, $enable($startedWithout('server'))->getPages(), true), true);
+check('and the admin pages', in_array(ResourceQuotaResource::class, $enable($startedWithout('admin'))->getResources(), true), true);
+check('and the old cache is gone, so the next request finds them too', glob('/tmp/provisioner-components/panels/*.php'), []);
+$complete = $enable(Panel::make()->id('app'));
+$complete->cacheComponents();
+check('a cache that lists the plugin is kept', [$enable($complete)->hasCachedComponents(), is_file($complete->getComponentCachePath())], [true, true]);
+$complete->clearCachedComponents();
+config()->set('filament.cache_path', $componentCache);
+
+$openServerList = function () use ($alice): string {
+    as_user('alice');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+
+    return outcome(fn () => Livewire::actingAs($alice)->test(ListServers::class));
+};
+$router = app('router');
+$routes = $router->getRoutes();
+$withoutCreatePage = new ($routes::class)();
+foreach ($routes->getRoutes() as $route) {
+    if ($route->getName() !== CreateServerPage::getRouteName(Filament::getPanel('app'))) {
+        $withoutCreatePage->add($route);
+    }
+}
+$router->setRoutes($withoutCreatePage);
+check('the server list opens without the create page', $openServerList(), 'allowed');
+$router->setRoutes($routes);
 
 section('Admin permissions');
 
