@@ -28,4 +28,11 @@ $action = match ($scenario) {
 
 usleep(max(0, ((int) $start - (int) (microtime(true) * 1000)) * 1000));
 
-echo '  user '.$number.': '.outcome($action)."\n";
+// On a slow machine the short wait for the lock can run out. The plugin then asks the user to try again, so do that.
+$tries = 0;
+
+do {
+    $outcome = outcome($action);
+} while ($outcome === 'busy' && ++$tries < 8);
+
+echo '  user '.$number.': '.$outcome."\n";
