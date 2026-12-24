@@ -629,6 +629,19 @@ $stale = [
 $cleaned = [[], 150, 'negative', [$forbiddenEgg, $allowedEgg], 'additive', [$privateNode]];
 check('an override still saves, without the deleted egg and node', $saveOverride($stale, ManageResourceQuotas::class), $cleaned);
 check('and so does the one on the user page', $saveOverride($stale, ResourceQuotaRelationManager::class, ['ownerRecord' => $alice, 'pageClass' => EditUser::class]), $cleaned);
+$listed = $saveOverride(['server_limit' => null], ManageResourceQuotas::class);
+$limitListed = ResourceQuota::query()->where('user_id', $alice->id)->value('server_limit');
+$onUserPage = $saveOverride(['server_limit' => null], ResourceQuotaRelationManager::class, ['ownerRecord' => $alice, 'pageClass' => EditUser::class]);
+$limitOnUserPage = ResourceQuota::query()->where('user_id', $alice->id)->value('server_limit');
+check('an override without a server limit can be edited and stays unlimited', [array_slice($listed, 0, 2), $limitListed, array_slice($onUserPage, 0, 2), $limitOnUserPage], [[[], 150], 0, [[], 150], 0]);
+$createOverride = fn (string $page, array $parameters = []): array => Livewire::actingAs(as_user('admin'))->test($page, $parameters)
+    ->call('mountAction', 'create', [], ['table' => true])
+    ->call('callMountedAction')
+    ->errors()->keys();
+check('a new override still needs a server limit', [
+    in_array('mountedActions.0.data.server_limit', $createOverride(ManageResourceQuotas::class), true),
+    in_array('mountedActions.0.data.server_limit', $createOverride(ResourceQuotaRelationManager::class, ['ownerRecord' => $bob, 'pageClass' => EditUser::class]), true),
+], [true, true]);
 check('a replace list that named only deleted entries is saved empty', $saveOverride([
     'egg_mode' => 'overwrite', 'allowed_egg_ids' => json_encode([$deletedEgg]),
     'node_mode' => 'overwrite', 'allowed_node_ids' => json_encode([$deletedNode]),

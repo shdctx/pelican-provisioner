@@ -189,7 +189,8 @@ class ResourceQuotaResource extends Resource
                             ->required()
                             ->minValue(0)
                             ->maxValue(ResourceAmounts::ABSOLUTE_MAX)
-                            ->rules([self::amountRule()]),
+                            ->rules([self::amountRule()])
+                            ->formatStateUsing(self::serverLimitState()),
                         ...self::allowlistFields(),
                         TextEntry::make('current_usage')
                             ->label(trans('pelican-provisioner::strings.admin.usage_heading'))
@@ -366,6 +367,12 @@ class ResourceQuotaResource extends Resource
                 $fail(trans('pelican-provisioner::strings.admin.invalid_quota'));
             }
         };
+    }
+
+    /** A copied quota can have no server limit at all. That means the same as 0, but the required field would refuse it. */
+    public static function serverLimitState(): Closure
+    {
+        return fn (mixed $state, string $operation): mixed => $operation === 'create' ? $state : $state ?? 0;
     }
 
     private static function modeRule(): Closure
