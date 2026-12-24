@@ -7,7 +7,7 @@ name: pelican-provisioner-dev
 
 services:
   panel:
-    image: ghcr.io/pelican/panel:v1.0.0
+    image: ghcr.io/pelican/panel:v1.0.1
     restart: unless-stopped
     networks:
       - pelican
