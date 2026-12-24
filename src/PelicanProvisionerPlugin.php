@@ -18,10 +18,10 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
 use PelicanProvisioner\Domain\DefaultQuota;
 use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\InvalidSettingsException;
+use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Domain\SettingsSanitizer;
 use Throwable;
 
@@ -215,25 +215,24 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
 
     private function defaultQuotaField(string $name, string $label, ?string $suffix = null): TextInput
     {
+        $fields = ['default_cpu', 'default_memory', 'default_disk', 'default_server_limit'];
         $field = TextInput::make($name)
             ->label(trans('pelican-provisioner::strings.'.$label))
             ->helperText(trans($name === 'default_server_limit'
                 ? 'pelican-provisioner::strings.hint_server_limit'
                 : 'pelican-provisioner::strings.settings.default_quota_finite'))
+            ->requiredWith(array_values(array_diff($fields, [$name])))
+            ->validationMessages(['required_with' => trans('pelican-provisioner::strings.settings.default_quota_incomplete')])
             ->rules([
-                fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $name): void {
-                    $values = [
-                        'default_cpu' => $get('default_cpu'),
-                        'default_memory' => $get('default_memory'),
-                        'default_disk' => $get('default_disk'),
-                        'default_server_limit' => $get('default_server_limit'),
-                    ];
-                    $values[$name] = $value;
-
+                fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($fields, $name): void {
                     try {
-                        DefaultQuota::parse($values);
+                        // The other three get a valid amount, so only this field is judged.
+                        DefaultQuota::parse([$name => $value] + array_fill_keys($fields, '1'));
                     } catch (InvalidResourceAmountException) {
-                        $fail(trans('pelican-provisioner::strings.settings.default_quota_incomplete'));
+                        $fail(trans('pelican-provisioner::strings.settings.default_quota_amount', [
+                            'min' => $name === 'default_server_limit' ? 0 : 1,
+                            'max' => ResourceAmounts::ABSOLUTE_MAX,
+                        ]));
                     }
                 },
             ]);

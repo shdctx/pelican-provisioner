@@ -103,7 +103,8 @@ return [
         'eggs_help' => 'Users can only create servers with these eggs. Nobody can create a server while this list is empty, unless every egg is allowed. Keep eggs with privileged install scripts off the list unless you mean to allow them.',
         'default_quota' => 'Default quota',
         'default_quota_help' => 'Every user without an override uses these limits. Leave all four empty and those users cannot create servers. A row in Quotas replaces the default for that user. Deleting that row returns the user to this default. Empty is not unlimited.',
-        'default_quota_incomplete' => 'Enter all four limits, or leave all four empty. CPU, memory, and disk must be above 0.',
+        'default_quota_incomplete' => 'Enter all four limits, or leave all four empty.',
+        'default_quota_amount' => 'Enter a whole number from :min to :max.',
         'default_quota_finite' => 'Must be above 0. This default cannot be unlimited, because it applies to every user without an override, including self-registered accounts.',
     ],
     'admin' => [

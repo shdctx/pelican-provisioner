@@ -37,6 +37,7 @@ use Livewire\Livewire;
 use PelicanProvisioner\Domain\ProvisioningException;
 use PelicanProvisioner\Domain\QuotaResource;
 use PelicanProvisioner\Domain\QuotaViolationException;
+use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Domain\SettingsSanitizer;
 use PelicanProvisioner\Filament\Admin\Resources\QuotaBans\Pages\ManageQuotaBans;
 use PelicanProvisioner\Filament\Admin\Resources\QuotaBans\QuotaBanResource;
@@ -530,6 +531,30 @@ check('and emptying a list that cannot be read', $submitSettings(['database_limi
 check('valid tags and ports still save from the form', $submitSettings(['database_limit' => 7, 'deployment_tags' => ['empty', 'eu'], 'deployment_ports' => ['25565', '25570-25575']]), ['', '', false, false]);
 $written = Dotenv::parse((string) file_get_contents($environmentFile));
 check('and reach the environment file as entered', [$written['PROVISIONER_DEPLOYMENT_TAGS'] ?? null, $written['PROVISIONER_DEPLOYMENT_PORTS'] ?? null], ['empty,eu', '25565,25570-25575']);
+file_put_contents($environmentFile, $before);
+$quotaErrors = function (array $values) use ($admin): array {
+    reset_state();
+    as_user('admin');
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $page = Livewire::actingAs($admin)->test(ListPlugins::class);
+    $page->call('mountAction', $page->instance()->getTable()->getAction('settings') === null ? 'exclude_settings' : 'settings', [], ['table' => true, 'recordKey' => 'pelican-provisioner']);
+
+    foreach (['default_cpu', 'default_memory', 'default_disk', 'default_server_limit'] as $index => $field) {
+        $page->set('mountedActions.0.data.'.$field, $values[$index]);
+    }
+
+    return collect($page->call('callMountedAction')->errors()->toArray())
+        ->mapWithKeys(fn (array $messages, string $key): array => [Str::afterLast($key, '.') => $messages])->all();
+};
+$incomplete = [trans('pelican-provisioner::strings.settings.default_quota_incomplete')];
+$amount = fn (int $min): array => [trans('pelican-provisioner::strings.settings.default_quota_amount', ['min' => $min, 'max' => ResourceAmounts::ABSOLUTE_MAX])];
+$tooMuch = (string) (ResourceAmounts::ABSOLUTE_MAX + 1);
+check('an empty default limit marks only itself', $quotaErrors(['', '1024', '4096', '2']), ['default_cpu' => $incomplete]);
+check('a fraction marks only its own field', $quotaErrors(['100', '1.5', '4096', '2']), ['default_memory' => $amount(1)]);
+check('zero is refused for a resource and allowed for servers', $quotaErrors(['100', '1024', '0', '0']), ['default_disk' => $amount(1)]);
+check('an amount above the maximum marks its field', $quotaErrors(['100', $tooMuch, '4096', $tooMuch]), ['default_memory' => $amount(1), 'default_server_limit' => $amount(0)]);
+check('four empty limits still save', $quotaErrors(['', '', '', '']), []);
+check('and so do four valid ones', $quotaErrors(['100', '1024', (string) ResourceAmounts::ABSOLUTE_MAX, '0']), []);
 file_put_contents($environmentFile, $before);
 $manyEggs = [];
 foreach (range(1, 150) as $number) {
