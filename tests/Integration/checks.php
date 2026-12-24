@@ -23,12 +23,12 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
-use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Cache\ArrayLock;
 use Illuminate\Cache\ArrayStore;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Http\Request;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
@@ -415,7 +415,7 @@ section('Placing servers of different users');
 reset_state(['allowed_eggs' => $usableEggs]);
 $freeDuringCall = null;
 Http::fake(function () use (&$freeDuringCall) {
-    $freeDuringCall ??= (int) DB::selectOne("SELECT IS_FREE_LOCK('pp_placement') AS free")->free;
+    $freeDuringCall ??= (int) DB::selectOne('SELECT IS_FREE_LOCK(?) AS free', [NamedLock::databaseName('pp_placement')])->free;
 
     return Http::response('', 204);
 });
@@ -425,8 +425,17 @@ check('the placement lock is free again when the node is called', $freeDuringCal
 config()->set('pelican-provisioner.deployment_ports', '30000-30010');
 check('and after a create that found no port', [
     outcome(fn () => create_server('pl2', $allowedEgg)),
-    (int) DB::selectOne("SELECT IS_FREE_LOCK('pp_placement') AS free")->free,
+    (int) DB::selectOne('SELECT IS_FREE_LOCK(?) AS free', [NamedLock::databaseName('pp_placement')])->free,
 ], ['no_viable_allocation_found', 1]);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+config()->set('database.connections.neighbor', config('database.connections.'.config('database.default')));
+$neighbor = DB::connection('neighbor');
+foreach (['pp_placement', 'pp_quota_'.$alice->id] as $name) {
+    $neighbor->selectOne('SELECT GET_LOCK(?, 0) AS held', [$name]);
+}
+check('locks of others on the same database server do not get in the way', outcome(fn () => create_server('pl7', $allowedEgg)), 'allowed');
+DB::purge('neighbor');
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $existing = create_server('pl3', $allowedEgg);

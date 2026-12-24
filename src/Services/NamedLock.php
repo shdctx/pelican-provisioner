@@ -30,6 +30,7 @@ final class NamedLock
     public function acquire(string $name): Closure
     {
         if (in_array($this->connection->getDriverName(), ['mysql', 'mariadb'], true)) {
+            $name = self::databaseName($name);
             $row = $this->connection->selectOne('SELECT GET_LOCK(?, ?) AS acquired', [$name, self::WAIT_SECONDS]);
 
             if ($this->acquired($row) !== 1) {
@@ -60,6 +61,12 @@ final class NamedLock
                 report($exception);
             }
         };
+    }
+
+    /** GET_LOCK names are shared by everyone on the database server, so each panel derives its own names from its key. They may have 64 characters. */
+    public static function databaseName(string $name): string
+    {
+        return 'pp_'.substr(hash_hmac('sha256', $name, (string) config('app.key')), 0, 60);
     }
 
     private function acquired(mixed $row): int
