@@ -32,6 +32,11 @@ echo "Starting the stand-in for Wings and seeding..."
 compose exec -d panel php -S 0.0.0.0:8080 /tmp/src/tests/Integration/mock-wings.php
 compose exec -T panel php /tmp/src/tests/Integration/seed.php
 
+if compose exec -T panel php /tmp/src/tests/Integration/crash.php >/dev/null 2>&1; then
+    echo "A crashed script exits with 0, so a crash in the checks would go unnoticed."
+    exit 1
+fi
+
 compose exec -T panel php /tmp/src/tests/Integration/checks.php
 
 echo
