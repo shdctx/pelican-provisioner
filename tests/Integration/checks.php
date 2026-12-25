@@ -620,6 +620,37 @@ as_user('alice');
 check('an owner over quota can shrink', outcome(fn () => resize($first, 10, 64, 64)), 'allowed');
 check('an owner over quota cannot grow', outcome(fn () => resize($second, 91, 64, 64)), 'quota_exceeded');
 
+reset_state(['allowed_eggs' => $usableEggs]);
+$server = mark_installed(create_server('sqlite', $allowedEgg));
+$mainConnection = DB::getDefaultConnection();
+$sqliteFile = (string) tempnam(sys_get_temp_dir(), 'resize');
+config()->set('database.connections.resize_check', ['driver' => 'sqlite', 'database' => $sqliteFile, 'prefix' => '']);
+$sqlite = DB::connection('resize_check');
+foreach (Schema::getTableListing(DB::connection()->getDatabaseName(), schemaQualified: false) as $table) {
+    // Without a type SQLite keeps the numbers as numbers.
+    $columns = array_map(fn (string $column): string => "`$column`".($column === 'id' ? ' INTEGER PRIMARY KEY' : ''), Schema::getColumnListing($table));
+    $sqlite->statement("CREATE TABLE `$table` (".implode(', ', $columns).')');
+}
+foreach (['servers' => $server->id, 'nodes' => $server->node_id] as $table => $id) {
+    $sqlite->table($table)->insert((array) DB::table($table)->find($id));
+}
+$sqlite->table('provisioner_quotas')->insert((array) DB::table('provisioner_quotas')->where('user_id', $alice->id)->first());
+// Another process takes the write lock right before the first query of the resize's transaction and keeps it for a while.
+$writer = null;
+$sqlite->beforeExecuting(function () use (&$writer, $sqlite, $sqliteFile): void {
+    if ($writer === null && $sqlite->transactionLevel() > 0) {
+        $code = '$database = new PDO("sqlite:".$argv[1]); $database->exec("BEGIN IMMEDIATE"); echo "locked"; usleep(300000); $database->exec("COMMIT");';
+        $writer = new Process([PHP_BINARY, '-r', $code, '--', $sqliteFile]);
+        $writer->start();
+        $writer->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'locked'));
+    }
+});
+DB::setDefaultConnection('resize_check');
+check('a resize on SQLite waits for a write of another process', [outcome(fn () => resize($server, 20, 128, 64)), $writer?->wait(), Server::query()->findOrFail($server->id)->memory], ['allowed', 0, 128]);
+DB::setDefaultConnection($mainConnection);
+DB::purge('resize_check');
+unlink($sqliteFile);
+
 section('A suspended server');
 
 reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);

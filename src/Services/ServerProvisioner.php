@@ -125,6 +125,9 @@ final class ServerProvisioner
             $this->hitRateLimit($actor, 'change', self::CHANGE_ATTEMPTS);
 
             $before = $this->lock->run((int) $actor->id, fn (): ResourceAmounts => $this->placement->run(fn (): ResourceAmounts => DB::transaction(function () use ($server, $cpu, $memory, $disk): ResourceAmounts {
+                // SQLite only waits for another writer when the transaction starts with a write. After a read it refuses the first write at once.
+                Server::query()->whereKey($server->id)->touch();
+
                 /** @var Server|null $locked */
                 $locked = Server::query()->whereKey($server->id)->lockForUpdate()->first();
 
