@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Servers\ServerDeletionService;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use PelicanProvisioner\Domain\ProvisioningException;
 use PelicanProvisioner\Models\QuotaBan;
@@ -145,6 +146,29 @@ function stored_environment(Server $server): array
 function node_answers(int $status): void
 {
     file_put_contents('/tmp/wings-status', (string) $status);
+}
+
+/** Runs $action while the panel cannot write to its log. */
+function with_unwritable_log(callable $action): mixed
+{
+    $reopen = function (): void {
+        clearstatcache();
+        array_map(app('log')->forgetChannel(...), array_keys(app('log')->getChannels()));
+    };
+    Log::info('The log exists before it is made read-only.');
+    $files = glob(storage_path('logs/*.log')) ?: [];
+    $modes = array_map(fileperms(...), $files);
+    array_map(fn (string $file): bool => chmod($file, 0444), $files);
+    $reopen();
+
+    try {
+        check('the log cannot be written', outcome(fn () => Log::info('lost')) !== 'allowed', true);
+
+        return $action();
+    } finally {
+        array_map(chmod(...), $files, $modes);
+        $reopen();
+    }
 }
 
 function clear_rate_limits(): void

@@ -19,6 +19,7 @@ use App\Services\Deployment\AllocationSelectionService;
 use App\Services\Servers\ServerCreationService;
 use App\Services\Servers\ServerDeletionService;
 use App\Services\Servers\VariableValidatorService;
+use Illuminate\Database\ConcurrencyErrorDetector;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -250,7 +251,7 @@ final class ServerProvisioner
                     $this->deny($actor, $locked, 'delete', $decision->reason ?? 'no_quota');
                 }
 
-                $this->deletion->handle($locked);
+                $this->deleteServer((int) $locked->id, force: false);
                 $this->usage->forget((int) $actor->id);
             });
         } catch (ProvisioningException|HttpException $exception) {
@@ -345,7 +346,7 @@ final class ServerProvisioner
 
         // An administrator or the API can take the port without this lock. The panel then saves the server without it, and its owner would see an address that belongs to someone else.
         if (!Allocation::query()->whereKey($allocationId)->where('server_id', $server->id)->exists()) {
-            $this->deletion->withForce()->handle($server);
+            $this->deleteServer((int) $server->id, force: true);
 
             throw new ProvisioningException(ProvisioningFailure::Busy);
         }
@@ -353,7 +354,7 @@ final class ServerProvisioner
         $latest = $this->access->decision((int) $actor->id, fresh: true);
 
         if (!$latest->allowed() || !$latest->grant instanceof Grant) {
-            $this->deletion->withForce()->handle($server);
+            $this->deleteServer((int) $server->id, force: true);
 
             throw new ProvisioningException(ProvisioningFailure::Forbidden);
         }
@@ -361,7 +362,7 @@ final class ServerProvisioner
         try {
             $this->policy->assertWithin($latest->grant->quota, $this->usage->fresh((int) $actor->id));
         } catch (QuotaViolationException) {
-            $this->deletion->withForce()->handle($server);
+            $this->deleteServer((int) $server->id, force: true);
 
             throw new ProvisioningException(ProvisioningFailure::Quota);
         }
@@ -397,8 +398,6 @@ final class ServerProvisioner
     /** @param array<string, string> $environment */
     private function placeServer(User $actor, string $serverName, Egg $egg, Allocation $allocation, ResourceAmounts $requested, array $environment, DeploymentSettings $settings): Server
     {
-        $lastServerId = (int) Server::query()->max('id');
-
         try {
             return $this->creation->handle([
                 'name' => $serverName,
@@ -427,10 +426,14 @@ final class ServerProvisioner
             throw new ProvisioningException(ProvisioningFailure::Variables, $this->validationDetail($exception));
         } catch (ModelNotFoundException) {
             throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
-        } catch (ConnectionException|RequestException $exception) {
-            $this->removeUnfinishedServer((int) $actor->id, (int) $allocation->id, $lastServerId);
+        } catch (Throwable $exception) {
+            // An unwritable log must not stop the cleanup.
+            rescue(fn () => report($exception), report: false);
 
-            report($exception);
+            // The panel only cleans up after some errors, and its cleanup can fail too. The server would stay "installing", count against the quota, and be out of its owner's reach.
+            if ($this->placement->savedServerId !== null) {
+                $this->deleteServer($this->placement->savedServerId, force: true);
+            }
 
             // The panel also uses a connection exception for an answer with the wrong node token, which is no silent node.
             throw new ProvisioningException($exception instanceof ConnectionException && $exception->getPrevious() instanceof NetworkExceptionInterface
@@ -466,19 +469,22 @@ final class ServerProvisioner
     }
 
     /**
-     * The panel only cleans up after a ConnectionException. An HTTP error from the node would leave a row that stays "installing", counts against the quota, and cannot be opened by its owner. Newer panels remove it themselves. An older server of the same user can still name this port after losing it to a parallel create, so only a row added since $lastServerId is deleted.
+     * The panel's deletion reads before it writes in its transaction, so SQLite fails at once when another connection is writing. The write before a repeat waits for that connection. The server is read again each time, because the models of a failed attempt no longer match the rows after the rollback.
      */
-    private function removeUnfinishedServer(int $ownerId, int $allocationId, int $lastServerId): void
+    private function deleteServer(int $serverId, bool $force): void
     {
-        $server = Server::query()
-            ->where('owner_id', $ownerId)
-            ->where('allocation_id', $allocationId)
-            ->where('id', '>', $lastServerId)
-            ->first();
+        retry(5, function (int $attempt) use ($serverId, $force): void {
+            if ($attempt > 1) {
+                Server::query()->whereKey($serverId)->touch();
+            }
 
-        if ($server instanceof Server) {
-            $this->deletion->withForce()->handle($server);
-        }
+            $server = Server::query()->find($serverId);
+
+            if ($server instanceof Server) {
+                // The service is used for every deletion of this request and remembers the flag.
+                $this->deletion->withForce($force)->handle($server);
+            }
+        }, 100, fn (Throwable $exception): bool => (new ConcurrencyErrorDetector())->causedByConcurrencyError($exception));
     }
 
     private function assertNodeHasRoom(Server $server, ResourceAmounts $growth): void

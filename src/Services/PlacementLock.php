@@ -18,10 +18,14 @@ final class PlacementLock
     /** @var (Closure(): void)|null */
     private ?Closure $release = null;
 
+    /** The server that the running create has saved. Its cleanup needs the id, because the panel's creation service throws without naming the server. */
+    public ?int $savedServerId = null;
+
     public function __construct(private readonly NamedLock $lock) {}
 
     public function run(callable $callback): mixed
     {
+        $this->savedServerId = null;
         $this->release = $this->lock->acquire(self::NAME);
 
         try {

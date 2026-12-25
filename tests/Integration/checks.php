@@ -11,6 +11,7 @@ use App\Filament\Admin\Resources\Users\Pages\ViewUser;
 use App\Filament\App\Resources\Servers\Pages\ListServers;
 use App\Models\ActivityLog;
 use App\Models\Allocation;
+use App\Models\Database;
 use App\Models\Egg;
 use App\Models\EggVariable;
 use App\Models\Node;
@@ -21,6 +22,7 @@ use App\Models\Server;
 use App\Models\ServerTransfer;
 use App\Models\Subuser;
 use App\Models\User;
+use App\Services\Databases\DatabaseManagementService;
 use App\Services\Users\UserCreationService;
 use Dotenv\Dotenv;
 use Filament\Actions\Testing\TestAction;
@@ -33,8 +35,11 @@ use Filament\Panel;
 use Illuminate\Cache\ArrayLock;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -787,6 +792,91 @@ Allocation::query()->where('server_id', $old->id)->update(['server_id' => null])
 node_answers(500);
 check('a refused create fails', outcome(fn () => create_server('pl6', $allowedEgg)), 'unknown_server_creation_error');
 check('and does not delete an older server that lost the same port', Server::query()->pluck('name')->all(), ['pl5']);
+
+section('Removing a server while the database is locked');
+
+// SQLite refuses a write at once while another process writes. This suite runs on MariaDB, so the error is thrown here instead, for the next $left queries that match, before or after they ran.
+$refuse = ['query' => '', 'after' => false, 'left' => 0];
+$refuseQuery = function (string $sql, bool $after) use (&$refuse): void {
+    if ($refuse['left'] > 0 && $refuse['after'] === $after && Str::is($refuse['query'], $sql)) {
+        $refuse['left']--;
+        ($refuse['meanwhile'] ?? fn () => null)();
+
+        throw new QueryException('sqlite', $sql, [], new PDOException('SQLSTATE[HY000]: General error: 5 database is locked'));
+    }
+};
+DB::connection()->beforeExecuting(fn (string $sql) => $refuseQuery($sql, false));
+DB::listen(fn (QueryExecuted $query) => $refuseQuery($query->sql, true));
+$releasePorts = ['query' => 'update `allocations` set*`notes`*', 'after' => false, 'left' => 2];
+/** @return array{int, list<string>, int} The errors that were not thrown, the servers, and the ports they hold. */
+$leftBehind = function () use (&$refuse): array {
+    $notThrown = $refuse['left'];
+    $refuse['left'] = 0;
+
+    return [$notThrown, Server::query()->orderBy('id')->pluck('name')->all(), Allocation::query()->whereNotNull('server_id')->count()];
+};
+
+foreach ([
+    'the node refuses it' => [fn () => node_answers(500), 'unknown_server_creation_error', 1],
+    'its owner is banned' => [fn () => QuotaBan::query()->insert(['user_id' => $alice->id]), 'forbidden', 1],
+    'the quota is lowered' => [fn () => ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 5]), 'quota_exceeded', 1],
+    'its port is taken' => [fn () => Allocation::query()->whereKey(Server::query()->where('name', 'new')->value('allocation_id'))->update(['server_id' => Server::query()->where('name', 'other')->value('id')]), 'busy', 2],
+] as $case => [$change, $failure, $ports]) {
+    reset_state(['allowed_eggs' => $usableEggs]);
+    create_server('other', $allowedEgg);
+    $duringCreate = $change;
+    $refuse = $releasePorts;
+    check("a create leaves nothing behind when $case", [outcome(fn () => create_server('new', $allowedEgg)), $leftBehind()], [$failure, [0, ['other'], $ports]]);
+}
+
+reset_state(['allowed_eggs' => $usableEggs]);
+Http::fake(fn (HttpRequest $request) => Http::response('', $request->method() === 'POST' ? 500 : 204, ['User-Agent' => 'Pelican Wings/v1.0.0 (id:'.file_get_contents('/tmp/wings-token-id').')']));
+$refuse = $releasePorts;
+check('nor does it when the log cannot be written either', [with_unwritable_log(fn (): string => outcome(fn () => create_server('new', $allowedEgg))), $leftBehind()], ['unknown_server_creation_error', [0, [], 0]]);
+Http::swap(new HttpFactory(app('events')));
+
+// The database host does not exist, so only the panel's own row is removed.
+app()->bind(DatabaseManagementService::class, fn () => new class extends DatabaseManagementService
+{
+    public function __construct() {}
+
+    public function delete(Database $database): ?bool
+    {
+        return $database->delete();
+    }
+});
+$databaseHost = DB::table('database_hosts')->insertGetId(['name' => 'host', 'host' => '127.0.0.1', 'port' => 1, 'username' => 'host', 'password' => encrypt('host'), 'created_at' => now(), 'updated_at' => now()]);
+foreach ([
+    'before the server row is gone' => $releasePorts,
+    'after it' => ['query' => 'delete from `servers`*', 'after' => true, 'left' => 1],
+] as $moment => $errors) {
+    reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+    $server = mark_installed(create_server('own', $allowedEgg));
+    DB::table('databases')->insert(['server_id' => $server->id, 'database_host_id' => $databaseHost, 'database' => 'data', 'username' => 'data', 'remote' => '%', 'password' => encrypt('data'), 'created_at' => now(), 'updated_at' => now()]);
+    $refuse = $errors;
+    check("an owner's delete survives errors $moment", [outcome(fn () => provisioner()->delete($server)), $leftBehind(), Database::query()->count()], ['allowed', [0, [], 0], 0]);
+}
+// A server that a failed check left behind would keep the host in use.
+remove_all_servers();
+DB::table('database_hosts')->where('id', $databaseHost)->delete();
+app()->offsetUnset(DatabaseManagementService::class);
+
+reset_state(['allowed_eggs' => $usableEggs, 'deployment_ports' => '25571']);
+$foreignServer = Arr::except((array) DB::table('servers')->find(create_server('foreign', $allowedEgg)->id), 'id');
+remove_all_servers();
+// Saved through another connection, because the failed create would roll it back on its own.
+config()->set('database.connections.neighbor', config('database.connections.'.config('database.default')));
+$refuse = ['query' => 'insert into `servers`*', 'after' => false, 'left' => 5, 'meanwhile' => fn () => DB::connection('neighbor')->table('servers')->insertOrIgnore($foreignServer)];
+check('a create that could not save its server keeps the one an administrator just put on the same port', [outcome(fn () => create_server('new', $allowedEgg)), $leftBehind()], ['unknown_server_creation_error', [0, ['foreign'], 0]]);
+DB::purge('neighbor');
+
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+$server = mark_installed(create_server('own', $allowedEgg));
+$sameProvisioner = provisioner();
+$duringCreate = fn () => ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 5]);
+check('a create is taken back', outcome(fn () => $sameProvisioner->create('new', $allowedEgg, 10, 64, 64, [])), 'quota_exceeded');
+node_answers(500);
+check('and the next delete of the same request still stops when the node refuses it', [outcome(fn () => $sameProvisioner->delete($server)), $leftBehind()], ['unknown_server_creation_error', [0, ['own'], 1]]);
 
 section('Create button');
 

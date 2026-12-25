@@ -17,6 +17,7 @@ final class PlacingDaemonServerRepository extends DaemonServerRepository
 
     public function create(bool $startOnCompletion = true, mixed ...$more): void
     {
+        $this->placement->savedServerId = $this->server?->id;
         $this->placement->release();
 
         parent::create($startOnCompletion, ...$more);
