@@ -1485,6 +1485,10 @@ check('and the panel log names it', substr_count($panelLog(), 'variables the use
 $locked->clone()->update(['default_value' => '/defaults']);
 $page->call('save');
 check('and the open form works once the egg has a default', Server::query()->where('name', 'form-locked')->exists(), true);
+$page = $openCreateForm($allowedEgg, 'form-new-field');
+$hidden->clone()->update(['user_viewable' => true, 'user_editable' => true, 'default_value' => '']);
+check('a field the egg got while the form was open is named when it is refused', notified(fn () => $page->call('save')), ['One or more startup variables are invalid. The HIDDEN_TOKEN variable field is required.']);
+$hidden->clone()->update(['user_viewable' => false, 'user_editable' => false, 'default_value' => 'hidden-default-secret']);
 
 reset_state(['allowed_eggs' => $usableEggs]);
 Node::query()->whereKey($publicNode)->update(['daemon_connect' => 1]);
