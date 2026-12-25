@@ -259,6 +259,11 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
                     try {
                         // The other three get a valid amount, so only this field is judged.
                         DefaultQuota::parse([$name => $value] + array_fill_keys($fields, '1'));
+
+                        // Reading a stored amount may allow more than the form does.
+                        if ((int) $value > ResourceAmounts::ABSOLUTE_MAX) {
+                            throw new InvalidResourceAmountException();
+                        }
                     } catch (InvalidResourceAmountException) {
                         $fail(trans('pelican-provisioner::strings.settings.default_quota_amount', [
                             'min' => $name === 'default_server_limit' ? 0 : 1,
