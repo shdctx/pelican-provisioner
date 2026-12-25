@@ -490,6 +490,13 @@ check('the owner can resize', outcome(fn () => resize($server, 20, 64, 64)), 'al
 use_up_changes($alice);
 check('resizing is rate limited', outcome(fn () => resize($server, 30, 64, 64)), 'rate_limited');
 clear_rate_limits();
+QuotaBan::query()->insert(['user_id' => $alice->id]);
+check('a banned owner cannot resize or delete', [
+    outcome(fn () => resize($server, 30, 64, 64)),
+    outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))),
+], ['http 403', 'http 403']);
+QuotaBan::query()->where('user_id', $alice->id)->delete();
+as_user('alice');
 check('a user with a quota can open the create page', CreateServerPage::canAccess(), true);
 
 as_user('bob');
