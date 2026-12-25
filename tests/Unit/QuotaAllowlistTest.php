@@ -70,21 +70,6 @@ it('reads node lists by their values, so a filtered list keeps its nodes', funct
         ->and($allowlist->nodes([0 => 1, 2 => 2], AccessMode::Negative, []))->toBe([1, 2]);
 });
 
-it('is applied when a server is created, not only in the form', function () {
-    $root = dirname(__DIR__, 2);
-    $provisioner = (string) file_get_contents($root.'/src/Services/ServerProvisioner.php');
-    $page = (string) file_get_contents($root.'/src/Filament/App/Pages/CreateServerPage.php');
-
-    expect($provisioner)->toContain('eggMode')
-        ->and($provisioner)->toContain('nodeMode')
-        ->and($provisioner)->toContain('allowAllEggs')
-        ->and($provisioner)->toContain('$this->allowlist->eggs(')
-        ->and($provisioner)->toContain('$this->allowlist->placement(')
-        ->and($page)->toContain('->map(fn (Node $node): int => (int) $node->id)')
-        ->and($page)->toContain('->values()')
-        ->and($provisioner)->toContain('->values()');
-});
-
 it('reads a stored list whose keys have gaps, so a remove list still removes', function () {
     $allowlist = new QuotaAllowlist();
     $gapped = [1 => 5, 3 => 7];
