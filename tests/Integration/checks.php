@@ -1196,7 +1196,11 @@ Egg::query()->whereKey($deletedEgg)->delete();
 Node::query()->whereKey($deletedNode)->delete();
 
 $environment = (string) file_get_contents($environmentFile);
-reset_state(['allowed_eggs' => "$allowedEgg,$deletedEgg"]);
+reset_state([
+    'allowed_eggs' => "$allowedEgg,$deletedEgg", 'allow_all_eggs' => 'true', 'allocation_limit' => '4', 'backup_limit' => '3',
+    'can_users_update_servers' => 'false', 'can_users_delete_servers' => 'true', 'deployment_tags' => 'eu', 'deployment_ports' => '25565,25570-25575',
+    'default_cpu' => '150', 'default_memory' => '1024', 'default_disk' => '4096', 'default_server_limit' => '2',
+]);
 as_user('admin');
 Filament::setCurrentPanel(Filament::getPanel('admin'));
 $page = Livewire::actingAs($admin)->test(ListPlugins::class);
@@ -1208,6 +1212,12 @@ $written = Dotenv::parse((string) file_get_contents($environmentFile));
 check('the settings still save, without the deleted egg', [
     $page->errors()->keys(), $written['PROVISIONER_DATABASE_LIMIT'] ?? null, $written['PROVISIONER_ALLOWED_EGGS'] ?? null,
 ], [[], '7', (string) $allowedEgg]);
+$untouched = [
+    'PROVISIONER_ALLOW_ALL_EGGS' => 'true', 'PROVISIONER_ALLOCATION_LIMIT' => '4', 'PROVISIONER_BACKUP_LIMIT' => '3',
+    'PROVISIONER_CAN_USERS_UPDATE_SERVERS' => 'false', 'PROVISIONER_CAN_USERS_DELETE_SERVERS' => 'true', 'PROVISIONER_DEPLOYMENT_TAGS' => 'eu', 'PROVISIONER_DEPLOYMENT_PORTS' => '25565,25570-25575',
+    'PROVISIONER_GRANT_CPU' => '150', 'PROVISIONER_GRANT_MEMORY' => '1024', 'PROVISIONER_GRANT_DISK' => '4096', 'PROVISIONER_GRANT_SERVER_LIMIT' => '2',
+];
+check('and keep every value that was not touched', array_diff_assoc($untouched, $written), []);
 file_put_contents($environmentFile, $environment);
 
 $saveOverride = function (array $columns, string $page, array $parameters = []) use ($admin, $alice): array {
