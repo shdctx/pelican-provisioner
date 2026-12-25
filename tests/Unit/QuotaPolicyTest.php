@@ -154,6 +154,27 @@ it('fails closed when stored usage is already over the cap', function () {
     ))->toThrow(QuotaViolationException::class);
 });
 
+it('limits every resource on its own', function (string $resource) {
+    $quota = new Quota(100, 100, 100, null);
+    $size = fn (int $amount): ResourceAmounts => new ResourceAmounts(...[...['cpu' => 10, 'memory' => 10, 'disk' => 10], $resource => $amount]);
+    $usage = Usage::fromServers([$size(60)]);
+
+    expect(fn () => quotaPolicy()->assertCanCreate($quota, $usage, $size(41)))->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertCanCreate($quota, $usage, $size(40)))->not->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertCanUpdate($quota, $usage, $size(60), $size(101)))->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertCanUpdate($quota, $usage, $size(60), $size(100)))->not->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertWithin($quota, Usage::fromServers([$size(60), $size(41)])))->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertWithin($quota, Usage::fromServers([$size(0)])))->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertWithin($quota, Usage::fromServers([$size(60), $size(40)])))->not->toThrow(QuotaViolationException::class);
+})->with(['cpu', 'memory', 'disk']);
+
+it('notices one server too many after a create', function () {
+    $one = new ResourceAmounts(1, 1, 1);
+
+    expect(fn () => quotaPolicy()->assertWithin(new Quota(0, 0, 0, 1), Usage::fromServers([$one, $one])))->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertWithin(new Quota(0, 0, 0, 1), Usage::fromServers([$one])))->not->toThrow(QuotaViolationException::class);
+});
+
 it('rejects values above the database ceiling', function () {
     expect(fn () => quotaPolicy()->assertCanCreate(
         new Quota(0, 0, 0, null),

@@ -24,6 +24,10 @@ it('refuses an unlimited default for CPU, memory, or disk', function (string $fi
     expect(fn () => DefaultQuota::parse($values))->toThrow(InvalidResourceAmountException::class);
 })->with(['default_cpu', 'default_memory', 'default_disk']);
 
+it('refuses a default without a server limit instead of reading it as no cap', function () {
+    expect(fn () => DefaultQuota::parse(['default_cpu' => '100', 'default_memory' => '1024', 'default_disk' => '2048']))->toThrow(InvalidResourceAmountException::class);
+});
+
 it('allows a default with no cap on the number of servers', function () {
     $quota = DefaultQuota::parse([
         'default_cpu' => '100',
