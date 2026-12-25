@@ -1231,30 +1231,35 @@ $deletedNode->save();
 Egg::query()->whereKey($deletedEgg)->delete();
 Node::query()->whereKey($deletedNode)->delete();
 
-$environment = (string) file_get_contents($environmentFile);
-reset_state([
-    'allowed_eggs' => "$allowedEgg,$deletedEgg", 'allow_all_eggs' => 'true', 'allocation_limit' => '4', 'backup_limit' => '3',
+$storedSettings = [
+    'allowed_eggs' => "$allowedEgg,$deletedEgg", 'allow_all_eggs' => 'true', 'database_limit' => '6', 'allocation_limit' => '4', 'backup_limit' => '3', 'subdomain_limit' => '5',
     'can_users_update_servers' => 'false', 'can_users_delete_servers' => 'true', 'deployment_tags' => 'eu', 'deployment_ports' => '25565,25570-25575',
     'default_cpu' => '150', 'default_memory' => '1024', 'default_disk' => '4096', 'default_server_limit' => '2',
-]);
-as_user('admin');
-Filament::setCurrentPanel(Filament::getPanel('admin'));
-$page = Livewire::actingAs($admin)->test(ListPlugins::class);
-// rc.2 calls the action exclude_settings.
-$page->call('mountAction', $page->instance()->getTable()->getAction('settings') === null ? 'exclude_settings' : 'settings', [], ['table' => true, 'recordKey' => 'pelican-provisioner'])
-    ->set('mountedActions.0.data.database_limit', 7)
-    ->call('callMountedAction');
-$written = Dotenv::parse((string) file_get_contents($environmentFile));
-check('the settings still save, without the deleted egg', [
-    $page->errors()->keys(), $written['PROVISIONER_DATABASE_LIMIT'] ?? null, $written['PROVISIONER_ALLOWED_EGGS'] ?? null,
-], [[], '7', (string) $allowedEgg]);
-$untouched = [
-    'PROVISIONER_ALLOW_ALL_EGGS' => 'true', 'PROVISIONER_ALLOCATION_LIMIT' => '4', 'PROVISIONER_BACKUP_LIMIT' => '3',
-    'PROVISIONER_CAN_USERS_UPDATE_SERVERS' => 'false', 'PROVISIONER_CAN_USERS_DELETE_SERVERS' => 'true', 'PROVISIONER_DEPLOYMENT_TAGS' => 'eu', 'PROVISIONER_DEPLOYMENT_PORTS' => '25565,25570-25575',
-    'PROVISIONER_GRANT_CPU' => '150', 'PROVISIONER_GRANT_MEMORY' => '1024', 'PROVISIONER_GRANT_DISK' => '4096', 'PROVISIONER_GRANT_SERVER_LIMIT' => '2',
 ];
-check('and keep every value that was not touched', array_diff_assoc($untouched, $written), []);
-file_put_contents($environmentFile, $environment);
+$saveSettings = function (array $stored, string $edited) use ($admin, $environmentFile): array {
+    $environment = (string) file_get_contents($environmentFile);
+    reset_state($stored);
+    as_user('admin');
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $page = Livewire::actingAs($admin)->test(ListPlugins::class);
+    // rc.2 calls the action exclude_settings.
+    $page->call('mountAction', $page->instance()->getTable()->getAction('settings') === null ? 'exclude_settings' : 'settings', [], ['table' => true, 'recordKey' => 'pelican-provisioner'])
+        ->set("mountedActions.0.data.$edited", 7)
+        ->call('callMountedAction');
+    $written = Dotenv::parse((string) file_get_contents($environmentFile));
+    file_put_contents($environmentFile, $environment);
+    unset($stored['allowed_eggs'], $stored[$edited]);
+    $lost = array_filter($stored, fn (string $value, string $name): bool => ($written['PROVISIONER_'.strtoupper(str_replace('default_', 'grant_', $name))] ?? null) !== $value, ARRAY_FILTER_USE_BOTH);
+
+    return [[$page->errors()->keys(), $written['PROVISIONER_'.strtoupper($edited)] ?? null, $written['PROVISIONER_ALLOWED_EGGS'] ?? null], $lost];
+};
+[$saved, $lost] = $saveSettings($storedSettings, 'database_limit');
+// A switch that the form does not get is saved as off, so each one is also saved the other way round. The subdomain limit has a field only next to its plugin.
+Plugin::query()->insert(['id' => 'subdomains', 'name' => 'Subdomains', 'category' => 'plugin', 'status' => 'enabled']);
+[$savedAgain, $lostAgain] = $saveSettings(['allow_all_eggs' => 'false', 'can_users_update_servers' => 'true', 'can_users_delete_servers' => 'false'] + $storedSettings, 'backup_limit');
+Plugin::query()->whereKey('subdomains')->delete();
+check('the settings still save, without the deleted egg', [$saved, $savedAgain], [[[], '7', (string) $allowedEgg], [[], '7', (string) $allowedEgg]]);
+check('and keep every value that was not touched', [$lost, $lostAgain], [[], []]);
 
 $saveOverride = function (array $columns, string $page, array $parameters = []) use ($admin, $alice): array {
     reset_state();
