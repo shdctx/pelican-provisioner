@@ -184,6 +184,9 @@ class CreateServerPage extends Page
                                     'required' => fn (Get $get): ?string => $this->noNodeHasRoom($get('cpu'), $get('memory'), $get('disk'))
                                         ? trans('pelican-provisioner::strings.notifications.no_viable_node_found')
                                         : null,
+                                    'in' => fn (Get $get, mixed $state): ?string => $this->chosenNodeIsFull($state, $get('cpu'), $get('memory'), $get('disk'))
+                                        ? trans('pelican-provisioner::strings.notifications.node_full')
+                                        : null,
                                 ])
                                 // The list keeps the text for no options it was first drawn with, so it cannot give the reason itself.
                                 ->helperText(fn (Get $get): ?string => $this->requestedAmounts($get('cpu'), $get('memory'), $get('disk')) === null
@@ -536,6 +539,18 @@ class CreateServerPage extends Page
     private function noNodeHasRoom(mixed $cpu, mixed $memory, mixed $disk): bool
     {
         return $this->requestedAmounts($cpu, $memory, $disk) !== null && $this->nodeOptions($cpu, $memory, $disk) === [];
+    }
+
+    /** The list also drops a chosen node that is no longer allowed, or every node while a size is missing. A smaller size does not help then. */
+    private function chosenNodeIsFull(mixed $nodeId, mixed $cpu, mixed $memory, mixed $disk): bool
+    {
+        $id = PositiveId::parse($nodeId);
+
+        // nodeOptions() has to run before nodeCache is read, because it fills it.
+        return $id !== null
+            && $this->requestedAmounts($cpu, $memory, $disk) !== null
+            && !array_key_exists($id, $this->nodeOptions($cpu, $memory, $disk))
+            && $this->nodeCache?->contains($id) === true;
     }
 
     private function requestedAmounts(mixed $cpu, mixed $memory, mixed $disk): ?ResourceAmounts

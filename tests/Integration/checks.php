@@ -254,6 +254,24 @@ $nodeError = fn (?int $memory): ?string => Livewire::actingAs($alice)->test(Crea
     ->errors()->toArray()['data.node_id'][0] ?? null;
 check('the form says when no node has room', $nodeError(50000), 'No node with free space is available. Ask an administrator.');
 check('and asks for a node when one has room or a size is missing', [$nodeError(64), $nodeError(null)], ['The node field is required.', 'The node field is required.']);
+/** Chooses a node while the size fits, then changes the memory and saves. */
+$chosenNodeError = fn (int $node, ?int $memory, bool $maintenance = false): ?string => tap(Livewire::actingAs($alice)->test(CreateServerPage::class)
+    ->set('data.name', 'form-chosen')
+    ->set('data.egg_id', $allowedEgg)
+    ->set('data.cpu', 10)
+    ->set('data.memory', 64)
+    ->set('data.disk', 64)
+    ->set('data.node_id', $node), fn () => Node::query()->whereKey($node)->update(['maintenance_mode' => $maintenance]))
+    ->set('data.memory', $memory)
+    ->call('save')
+    ->errors()->toArray()['data.node_id'][0] ?? null;
+check('the form says when the chosen node has no room for a larger size', $chosenNodeError($publicNode, 50000), 'This node has no room for that size. Choose a smaller value or ask an administrator.');
+check('but does not blame the room when a size is missing, the node went into maintenance or was never offered', [
+    $chosenNodeError($publicNode, null),
+    $chosenNodeError($publicNode, 64, maintenance: true),
+    $chosenNodeError($untaggedNode, 64),
+], array_fill(0, 3, 'The selected node is invalid.'));
+Node::query()->whereKey($publicNode)->update(['maintenance_mode' => false]);
 $access(['node_mode' => null, 'allowed_node_ids' => null, 'egg_mode' => null, 'allowed_egg_ids' => null, 'allow_all_eggs' => false]);
 
 reset_state(['allowed_eggs' => (string) $allowedEgg]);
