@@ -99,6 +99,18 @@ it('keeps hidden and locked egg variables on their defaults', function () {
     ]);
 });
 
+it('keeps a hidden variable on its default even if the egg marks it editable', function () {
+    expect((new EnvironmentBuilder())->build([new EggVariableDefinition('ADMIN_TOKEN', 'secret', false, true)], ['ADMIN_TOKEN' => 'pwned']))->toBe(['ADMIN_TOKEN' => 'secret']);
+});
+
+it('rejects variable values that are too long or hold a null byte', function () {
+    $build = fn (string $value): Closure => fn () => (new EnvironmentBuilder())->build([new EggVariableDefinition('FLAG', '0', true, true)], ['FLAG' => $value]);
+
+    expect($build(str_repeat('a', EnvironmentBuilder::MAX_VALUE_LENGTH)))->not->toThrow(InvalidEnvironmentException::class)
+        ->and($build(str_repeat('a', EnvironmentBuilder::MAX_VALUE_LENGTH + 1)))->toThrow(InvalidEnvironmentException::class)
+        ->and($build("a\0b"))->toThrow(InvalidEnvironmentException::class);
+});
+
 it('rejects variable values that are not scalars', function () {
     $builder = new EnvironmentBuilder();
 
