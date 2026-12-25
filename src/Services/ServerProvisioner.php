@@ -380,7 +380,7 @@ final class ServerProvisioner
             $requested->cpu,
             $requested->memory,
             $requested->disk,
-            config('panel.use_binary_prefix') ? ' MiB' : ' MB',
+            ' '.MemoryUnit::name(),
         ), [
             'server_id' => $server->id,
             'user_id' => $actor->id,

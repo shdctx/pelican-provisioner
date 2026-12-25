@@ -9,6 +9,7 @@ use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use PelicanProvisioner\Domain\Grant;
 use PelicanProvisioner\Domain\QuotaPolicy;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\QuotaAccess;
 use PelicanProvisioner\Services\UsageQuery;
 
@@ -33,7 +34,7 @@ class QuotaOverview extends StatsOverviewWidget
         $usage = app(UsageQuery::class)->forOwner((int) $actor->id);
         $policy = app(QuotaPolicy::class);
         $domain = $quota->quota;
-        $suffix = config('panel.use_binary_prefix') ? ' MiB' : ' MB';
+        $suffix = ' '.MemoryUnit::name();
 
         return [
             $this->stat(trans('pelican-provisioner::strings.cpu'), $usage->cpu, $domain->cpu, '%', $policy->maximum($domain->cpu, $usage->cpu, $usage->unlimitedCpuServers), $usage->unlimitedCpuServers > 0),

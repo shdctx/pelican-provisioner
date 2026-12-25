@@ -8,6 +8,7 @@ use App\Models\ActivityLog;
 use Illuminate\Support\Collection;
 use PelicanProvisioner\Domain\QuotaHistory;
 use PelicanProvisioner\Domain\ServerHistory;
+use PelicanProvisioner\Services\MemoryUnit;
 
 /**
  * Adds the units to the sizes in a server entry, and gives a quota entry from an older version the sentence for an account without a quota. The panel picks the sentence by the event and only fills in stored values, so this happens when the entry is loaded. The stored row does not change.
@@ -44,7 +45,7 @@ class TranslateQuotaHistory
         $entry->properties = collect(ServerHistory::readable(
             $properties->all(),
             trans('pelican-provisioner::strings.history_unlimited'),
-            config('panel.use_binary_prefix') ? ' MiB' : ' MB',
+            ' '.MemoryUnit::name(),
         ));
         $entry->syncOriginalAttribute('properties');
     }

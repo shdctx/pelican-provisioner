@@ -11,6 +11,7 @@ use PelicanProvisioner\Domain\Quota;
 use PelicanProvisioner\Domain\QuotaAllowlist;
 use PelicanProvisioner\Domain\QuotaHistory;
 use PelicanProvisioner\Models\ResourceQuota;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\OwnerActivity;
 
 /**
@@ -50,7 +51,7 @@ class RecordQuotaHistory
 
     private function writeLimits(ResourceQuota $quota, ?Quota $before, ?Quota $after, string $event): void
     {
-        $suffix = config('panel.use_binary_prefix') ? ' MiB' : ' MB';
+        $suffix = ' '.MemoryUnit::name();
 
         $this->activity->write(
             (int) $quota->user_id,

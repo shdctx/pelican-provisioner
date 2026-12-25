@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\ResourceQuotaResource;
 use PelicanProvisioner\Models\QuotaBan;
 use PelicanProvisioner\Models\ResourceQuota;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\SettingsRepository;
 use PelicanProvisioner\Services\UsageQuery;
 
@@ -146,7 +147,7 @@ class ResourceQuotaRelationManager extends RelationManager
             return trans('pelican-provisioner::strings.admin.empty_user');
         }
 
-        $suffix = config('panel.use_binary_prefix') ? ' MiB' : ' MB';
+        $suffix = ' '.MemoryUnit::name();
 
         return trans('pelican-provisioner::strings.admin.using_default', [
             'cpu' => $default->cpu,

@@ -40,6 +40,7 @@ use PelicanProvisioner\Filament\Admin\AdminAudience;
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\Pages\ManageResourceQuotas;
 use PelicanProvisioner\Models\ResourceQuota;
 use PelicanProvisioner\Providers\PelicanProvisionerServiceProvider;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\UsageQuery;
 use Throwable;
 
@@ -287,8 +288,8 @@ class ResourceQuotaResource extends Resource
     {
         return [
             self::quotaField('cpu', '%'),
-            self::quotaField('memory', self::suffix()),
-            self::quotaField('disk', self::suffix()),
+            self::quotaField('memory', MemoryUnit::name()),
+            self::quotaField('disk', MemoryUnit::name()),
             TextInput::make('server_limit')
                 ->label(trans('pelican-provisioner::strings.server_limit'))
                 ->helperText(trans('pelican-provisioner::strings.hint_server_limit'))
@@ -505,6 +506,6 @@ class ResourceQuotaResource extends Resource
 
     private static function suffix(): string
     {
-        return config('panel.use_binary_prefix') ? ' MiB' : ' MB';
+        return ' '.MemoryUnit::name();
     }
 }

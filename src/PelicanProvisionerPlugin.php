@@ -26,6 +26,7 @@ use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\InvalidSettingsException;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Domain\SettingsSanitizer;
+use PelicanProvisioner\Services\MemoryUnit;
 use Throwable;
 
 /**
@@ -118,8 +119,8 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
                 ->columns(4)
                 ->schema([
                     $this->defaultQuotaField('default_cpu', 'cpu', '%'),
-                    $this->defaultQuotaField('default_memory', 'memory', config('panel.use_binary_prefix') ? 'MiB' : 'MB'),
-                    $this->defaultQuotaField('default_disk', 'disk', config('panel.use_binary_prefix') ? 'MiB' : 'MB'),
+                    $this->defaultQuotaField('default_memory', 'memory', MemoryUnit::name()),
+                    $this->defaultQuotaField('default_disk', 'disk', MemoryUnit::name()),
                     $this->defaultQuotaField('default_server_limit', 'server_limit'),
                 ]),
             Section::make(trans('pelican-provisioner::strings.settings.permissions'))

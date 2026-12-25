@@ -24,6 +24,7 @@ use PelicanProvisioner\Domain\ProvisioningFailure;
 use PelicanProvisioner\Domain\QuotaPolicy;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\QuotaAccess;
 use PelicanProvisioner\Services\ServerProvisioner;
 use PelicanProvisioner\Services\SettingsRepository;
@@ -109,8 +110,8 @@ class ServerResourcePage extends ServerFormPage
             ])
             ->components([
                 $this->resourceField('cpu', '%'),
-                $this->resourceField('memory', $this->memorySuffix()),
-                $this->resourceField('disk', $this->memorySuffix()),
+                $this->resourceField('memory', MemoryUnit::name()),
+                $this->resourceField('disk', MemoryUnit::name()),
             ]);
     }
 
@@ -319,10 +320,5 @@ class ServerResourcePage extends ServerFormPage
         }
 
         return ['min' => 1, 'max' => $maximum, 'share' => $share];
-    }
-
-    private function memorySuffix(): string
-    {
-        return config('panel.use_binary_prefix') ? 'MiB' : 'MB';
     }
 }

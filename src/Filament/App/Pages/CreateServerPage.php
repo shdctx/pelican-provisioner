@@ -44,6 +44,7 @@ use PelicanProvisioner\Domain\ResourceAmountParser;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
 use PelicanProvisioner\Services\EligibleNodes;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\QuotaAccess;
 use PelicanProvisioner\Services\ServerProvisioner;
 use PelicanProvisioner\Services\SettingsRepository;
@@ -171,8 +172,8 @@ class CreateServerPage extends Page
                         ->columns(3)
                         ->schema([
                             $this->resourceField('cpu', 'cpu', '%'),
-                            $this->resourceField('memory', 'memory', $this->memorySuffix()),
-                            $this->resourceField('disk', 'disk', $this->memorySuffix()),
+                            $this->resourceField('memory', 'memory', MemoryUnit::name()),
+                            $this->resourceField('disk', 'disk', MemoryUnit::name()),
                             Select::make('node_id')
                                 ->label(trans('pelican-provisioner::strings.node'))
                                 ->prefixIcon('tabler-server-2')
@@ -358,7 +359,7 @@ class CreateServerPage extends Page
         $typed = is_numeric($state) ? (int) $state : 0;
 
         return trans('pelican-provisioner::strings.widget.remaining', [
-            'amount' => max(0, $bounds['max'] - $typed).($resource === 'cpu' ? '%' : ' '.$this->memorySuffix()),
+            'amount' => max(0, $bounds['max'] - $typed).($resource === 'cpu' ? '%' : ' '.MemoryUnit::name()),
         ]);
     }
 
@@ -544,10 +545,5 @@ class CreateServerPage extends Page
         }
 
         return app(QuotaAccess::class)->grant((int) $actor->id);
-    }
-
-    private function memorySuffix(): string
-    {
-        return config('panel.use_binary_prefix') ? 'MiB' : 'MB';
     }
 }
