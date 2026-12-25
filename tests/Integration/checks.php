@@ -1492,6 +1492,13 @@ check('the ban list lifts a ban with the icon of the user page', [$liftInList?->
 check('and says that the ban is lifted', [$messages(fn () => $banPage->mountTableAction('delete', $ban)->call('callMountedAction')), QuotaBan::query()->whereKey($ban->id)->exists()], [['Ban lifted'], false]);
 check('banning in the list shows the message of the user page', [$messages(fn () => $banPage->mountTableAction('create')->set('mountedActions.0.data.user_id', $alice->id)->call('callMountedAction')), QuotaBan::query()->where('user_id', $alice->id)->exists()], [['User banned'], true]);
 QuotaBan::query()->where('user_id', $alice->id)->delete();
+$loadedColumns = [];
+ResourceQuota::retrieved(function (ResourceQuota $quota) use (&$loadedColumns): void {
+    $loadedColumns[] = array_keys($quota->getAttributes());
+});
+app(QuotaAccess::class)->decision($alice->id, fresh: true);
+ResourceQuotaResource::getEloquentQuery()->firstOrFail();
+check('a quota is always read with all its columns, because a missing one would read as no restriction', array_map(fn (array $columns): array => array_values(array_diff(Schema::getColumnListing('provisioner_quotas'), $columns)), $loadedColumns), [[], []]);
 config()->set('pelican-provisioner', [...config('pelican-provisioner'), ...$default]);
 $userPage = Livewire::actingAs($admin)->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $bob, 'pageClass' => EditUser::class]);
 check('the user page names the default with its units', str_contains($userPage->html(), '150% CPU, 1024 MiB memory, 4096 MiB disk.'), true);

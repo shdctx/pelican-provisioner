@@ -114,9 +114,8 @@ final class QuotaAccess
 
     private function override(int $userId, bool $lock, bool $fresh): ?Grant
     {
-        $query = ResourceQuota::query()
-            ->where('user_id', $userId)
-            ->select(['id', 'user_id', 'cpu', 'memory', 'disk', 'server_limit', 'egg_mode', 'node_mode', 'allow_all_eggs', 'allowed_egg_ids', 'allowed_node_ids']);
+        // The whole row on purpose. A column missing from a list here would read as no restriction.
+        $query = ResourceQuota::query()->where('user_id', $userId);
         $this->readConsistently($query, $lock, $fresh);
 
         $quota = $query->first();

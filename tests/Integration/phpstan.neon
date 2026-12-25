@@ -10,9 +10,6 @@ parameters:
         # Laravel forwards these through __call and __callStatic. Seeing through that takes Larastan, which cannot share the panel's vendor tree here.
         -
             message: '#^Call to an undefined method Illuminate\\Database\\Query\\Builder::with\(\)\.$#'
-            path: /var/www/html/plugins/pelican-provisioner/src/Filament/Admin/Resources/ResourceQuotas/ResourceQuotaResource.php
-        -
-            message: '#^Call to an undefined method Illuminate\\Database\\Query\\Builder::with\(\)\.$#'
             path: /var/www/html/plugins/pelican-provisioner/src/Filament/Admin/Resources/QuotaBans/QuotaBanResource.php
         -
             message: '#^Call to an undefined static method App\\Facades\\Activity::event\(\)\.$#'

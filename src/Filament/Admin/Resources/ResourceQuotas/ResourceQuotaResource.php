@@ -103,7 +103,6 @@ class ResourceQuotaResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->select(['id', 'user_id', 'cpu', 'memory', 'disk', 'server_limit', 'egg_mode', 'node_mode', 'allow_all_eggs', 'allowed_egg_ids', 'allowed_node_ids', 'created_at', 'updated_at'])
             ->with(['user:id,username,email'])
             ->withCount('ownedServers as servers_used');
     }
