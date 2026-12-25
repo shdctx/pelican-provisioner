@@ -91,7 +91,7 @@ final class ServerProvisioner
         try {
             $this->hitRateLimit($actor, 'create', self::CREATE_ATTEMPTS);
 
-            return $this->lock->run((int) $actor->id, fn (): Server => $this->createWhileLocked(
+            return $this->exclusively($actor, fn (): Server => $this->createWhileLocked(
                 $actor,
                 $name,
                 $eggId,
@@ -124,7 +124,7 @@ final class ServerProvisioner
         try {
             $this->hitRateLimit($actor, 'change', self::CHANGE_ATTEMPTS);
 
-            $before = $this->lock->run((int) $actor->id, fn (): ResourceAmounts => $this->placement->run(fn (): ResourceAmounts => DB::transaction(function () use ($server, $cpu, $memory, $disk): ResourceAmounts {
+            $before = $this->exclusively($actor, fn (): ResourceAmounts => $this->placement->run(fn (): ResourceAmounts => DB::transaction(function () use ($server, $cpu, $memory, $disk): ResourceAmounts {
                 // SQLite only waits for another writer when the transaction starts with a write. After a read it refuses the first write at once.
                 Server::query()->whereKey($server->id)->touch();
 
@@ -238,7 +238,7 @@ final class ServerProvisioner
         try {
             $this->hitRateLimit($actor, 'change', self::CHANGE_ATTEMPTS);
 
-            $this->lock->run((int) $actor->id, function () use ($server, $actor): void {
+            $this->exclusively($actor, function () use ($server, $actor): void {
                 $locked = Server::query()->whereKey($server->id)->first();
 
                 if (!$locked instanceof Server) {
@@ -269,6 +269,14 @@ final class ServerProvisioner
         }
 
         $this->audit($server, ServerHistory::DELETE_EVENT, $properties);
+    }
+
+    /**
+     * Runs one change of this user at a time. All of it reads from the write connection, including the panel's own queries for nodes and ports, because a replica can be behind. The locks need that too, because the database only releases one on the connection that took it.
+     */
+    private function exclusively(User $actor, callable $callback): mixed
+    {
+        return DB::connection()->usingWritePdo(fn (): mixed => $this->lock->run((int) $actor->id, $callback));
     }
 
     private function createWhileLocked(User $actor, mixed $name, mixed $eggId, mixed $cpu, mixed $memory, mixed $disk, mixed $variables, mixed $nodeId): Server

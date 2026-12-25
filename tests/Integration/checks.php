@@ -945,6 +945,36 @@ check('a create is taken back', outcome(fn () => $sameProvisioner->create('new',
 node_answers(500);
 check('and the next delete of the same request still stops when the node refuses it', [outcome(fn () => $sameProvisioner->delete($server)), $leftBehind()], ['unknown_server_creation_error', [0, ['own'], 1]]);
 
+section('With a replica that is behind');
+
+$mainConnection = DB::getDefaultConnection();
+$databaseServer = config("database.connections.$mainConnection");
+$splitServer = Arr::only($databaseServer, ['host']);
+foreach (['off' => false, 'on' => true] as $setting => $sticky) {
+    reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+    $server = mark_installed(create_server('old', $allowedEgg));
+    config()->set('database.connections.split', ['read' => $splitServer, 'write' => $splitServer, 'sticky' => $sticky] + $databaseServer);
+    // Every read on this connection keeps seeing the servers and ports of this moment.
+    DB::connection('split')->getReadPdo()->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+    DB::setDefaultConnection('split');
+    $giveTo = fn (User $owner): int => DB::connection($mainConnection)->table('servers')->where('id', $server->id)->update(['owner_id' => $owner->id]);
+    $outcomes = [
+        outcome(fn () => create_server('new1', $allowedEgg)),
+        outcome(fn () => create_server('new2', $allowedEgg)),
+        outcome(fn () => resize($server, 20, 64, 64)),
+    ];
+    $giveTo($bob);
+    $outcomes[] = outcome(fn () => resize($server, 30, 64, 64));
+    $outcomes[] = outcome(fn () => provisioner()->delete($server));
+    $giveTo($alice);
+    $outcomes[] = outcome(fn () => provisioner()->delete($server));
+    DB::setDefaultConnection($mainConnection);
+    check("creating, resizing, and deleting work and a former owner is refused, with sticky $setting", $outcomes, ['allowed', 'allowed', 'allowed', 'http 403', 'http 403', 'allowed']);
+    check('and leave the right servers', Server::query()->orderBy('id')->pluck('name')->all(), ['new1', 'new2']);
+    check('and both locks are free afterwards', array_map(fn (string $name): int => (int) DB::selectOne('SELECT IS_FREE_LOCK(?) AS free', [NamedLock::databaseName($name)])->free, ['pp_placement', 'pp_quota_'.$alice->id]), [1, 1]);
+    DB::purge('split');
+}
+
 section('Create button');
 
 reset_state(['allowed_eggs' => $usableEggs]);
