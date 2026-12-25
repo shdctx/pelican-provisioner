@@ -197,3 +197,13 @@ it('still counts correctly for a quota stored above that ceiling', function () {
 
     quotaPolicy()->assertCanUpdate($quota, $usage, $current, new ResourceAmounts(3_000_000_000, 2, 2));
 });
+
+it('counts the servers that are left', function () {
+    $server = new ResourceAmounts(10, 64, 64);
+    $left = fn (?int $limit, int $used): ?int => quotaPolicy()->remainingServers(new Quota(0, 0, 0, $limit), Usage::fromServers(array_fill(0, $used, $server)));
+
+    expect($left(3, 1))->toBe(2)
+        ->and($left(3, 4))->toBe(0)
+        ->and($left(null, 1))->toBeNull()
+        ->and($left(0, 1))->toBeNull();
+});
