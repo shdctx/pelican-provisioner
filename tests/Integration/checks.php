@@ -747,6 +747,23 @@ check('which is stored', Server::query()->findOrFail($server->id)->cpu, 20);
 DB::table('nodes')->where('id', $server->node_id)->update(['daemon_token' => $token]);
 check('with the right token the delete works', [outcome(fn () => provisioner()->delete($deleted)), Server::query()->pluck('name')->all()], ['allowed', ['resized']]);
 
+section('When the panel log cannot be written');
+
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+with_unwritable_log(function () use ($allowedEgg, $bigNumberEgg, $forbiddenEgg): void {
+    check('a create still succeeds', outcome(fn () => create_server('unlogged', $allowedEgg)), 'allowed');
+    $server = mark_installed(Server::query()->sole());
+    check('a refused egg is still named as the reason', outcome(fn () => create_server('refused', $forbiddenEgg)), 'egg_not_allowed');
+    EggVariable::query()->where('egg_id', $bigNumberEgg)->update(['user_editable' => false, 'default_value' => 'none']);
+    check('and so is a default the user cannot change', outcome(fn () => create_server('refused', $bigNumberEgg)), 'invalid_fixed_variables');
+    EggVariable::query()->where('egg_id', $bigNumberEgg)->update(['user_editable' => true, 'default_value' => '1']);
+    node_answers(500);
+    check('a resize the node refuses is still reported as saved', str_starts_with(outcome(fn () => resize($server, 20, 64, 64)), 'error RequestException'), true);
+    check('and is', Server::query()->sole()->cpu, 20);
+    node_answers(204);
+    check('a delete still succeeds', [outcome(fn () => provisioner()->delete($server)), Server::query()->count()], ['allowed', 0]);
+});
+
 section('Placing servers of different users');
 
 reset_state(['allowed_eggs' => $usableEggs]);

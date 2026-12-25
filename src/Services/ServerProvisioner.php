@@ -190,7 +190,7 @@ final class ServerProvisioner
                 ? 'HTTP '.$exception->response->status()
                 : class_basename($exception);
 
-            Log::warning(ProvisionerLog::syncFailed((string) $server->name, (string) $actor->username, $reason), [
+            $this->log('warning', ProvisionerLog::syncFailed((string) $server->name, (string) $actor->username, $reason), [
                 'server_id' => $server->id,
                 'user_id' => $actor->id,
                 'reason' => $reason,
@@ -378,7 +378,7 @@ final class ServerProvisioner
             'disk' => $requested->disk,
         ]);
 
-        Log::info(ProvisionerLog::created(
+        $this->log('info', ProvisionerLog::created(
             (string) $server->name,
             (string) $actor->username,
             (string) ($egg->name ?? ''),
@@ -601,12 +601,22 @@ final class ServerProvisioner
 
     private function logDenied(User $actor, ?Server $server, string $action, string $reason): void
     {
-        Log::warning(ProvisionerLog::denied((string) $actor->username, $action, $reason, $server === null ? null : (string) $server->name), [
+        $this->log('warning', ProvisionerLog::denied((string) $actor->username, $action, $reason, $server === null ? null : (string) $server->name), [
             'user_id' => $actor->id,
             'server_id' => $server?->id,
             'action' => $action,
             'reason' => $reason,
         ]);
+    }
+
+    /**
+     * A log that cannot be written must not turn a finished create into an error, or a refusal into a different one.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    private function log(string $level, string $message, array $context): void
+    {
+        rescue(fn () => Log::log($level, $message, $context), report: false);
     }
 
     private function hitRateLimit(User $actor, string $action, int $attempts): void
@@ -637,7 +647,7 @@ final class ServerProvisioner
                 array_keys($exception->errors()),
             );
 
-            Log::warning(ProvisionerLog::fixedVariablesInvalid((string) $actor->username, (string) $egg->name, $variables), [
+            $this->log('warning', ProvisionerLog::fixedVariablesInvalid((string) $actor->username, (string) $egg->name, $variables), [
                 'user_id' => $actor->id,
                 'egg_id' => $egg->id,
                 'variables' => $variables,
