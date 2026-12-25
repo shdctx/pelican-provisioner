@@ -44,6 +44,7 @@ use PelicanProvisioner\Domain\QuotaPolicy;
 use PelicanProvisioner\Domain\QuotaViolationException;
 use PelicanProvisioner\Domain\ResourceAmountParser;
 use PelicanProvisioner\Domain\ResourceAmounts;
+use PelicanProvisioner\Domain\ServerHistory;
 use PelicanProvisioner\Domain\ServerName;
 use PelicanProvisioner\Domain\SubmittedVariables;
 use Psr\Http\Client\NetworkExceptionInterface;
@@ -171,7 +172,7 @@ final class ServerProvisioner
 
         $this->usage->forget((int) $actor->id);
         $server->refresh();
-        $this->audit($server, 'server:provisioner.resources', [
+        $this->audit($server, ServerHistory::RESIZE_EVENT, [
             'old_cpu' => $before->cpu,
             'old_memory' => $before->memory,
             'old_disk' => $before->disk,
@@ -260,7 +261,7 @@ final class ServerProvisioner
             throw new ProvisioningException(ProvisioningFailure::Unknown);
         }
 
-        $this->audit($server, 'server:provisioner.delete', $properties);
+        $this->audit($server, ServerHistory::DELETE_EVENT, $properties);
     }
 
     private function createWhileLocked(User $actor, mixed $name, mixed $eggId, mixed $cpu, mixed $memory, mixed $disk, mixed $variables, mixed $nodeId): Server
@@ -366,7 +367,7 @@ final class ServerProvisioner
         }
 
         $this->applySubdomainLimit($server, $settings);
-        $this->audit($server, 'server:provisioner.create', [
+        $this->audit($server, ServerHistory::CREATE_EVENT, [
             'egg_id' => (int) $egg->id,
             'cpu' => $requested->cpu,
             'memory' => $requested->memory,

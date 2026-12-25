@@ -13,7 +13,7 @@ use PelicanProvisioner\Services\MemoryUnit;
 /**
  * Adds the units to the sizes in a server entry, and gives a quota entry from an older version the sentence for an account without a quota. The panel picks the sentence by the event and only fills in stored values, so this happens when the entry is loaded. The stored row does not change.
  */
-class TranslateQuotaHistory
+class FormatProvisionerHistory
 {
     public function retrieved(ActivityLog $entry): void
     {
