@@ -443,7 +443,12 @@ clear_rate_limits();
 foreach ([1, 2, 3] as $number) {
     create_server('o'.$number, $allowedEgg);
 }
+$rowsWritten = [];
+Server::created(function (Server $server) use (&$rowsWritten): void {
+    $rowsWritten[] = $server->name;
+});
 check('over the server limit', outcome(fn () => create_server('p', $allowedEgg)), 'quota_exceeded');
+check('and the server is refused before it is written', $rowsWritten, []);
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $counted = array_map(fn (int $number): Server => create_server('us'.$number, $allowedEgg), [1, 2, 3]);
