@@ -451,12 +451,13 @@ check('over the server limit', outcome(fn () => create_server('p', $allowedEgg))
 check('and the server is refused before it is written', $rowsWritten, []);
 
 reset_state(['allowed_eggs' => $usableEggs]);
-$counted = array_map(fn (int $number): Server => create_server('us'.$number, $allowedEgg), [1, 2, 3]);
-foreach ([[0, 0, 300], [0, 500, 0], [20, 600, 45]] as $index => [$cpu, $memory, $disk]) {
+ResourceQuota::query()->where('user_id', $alice->id)->update(['server_limit' => 4]);
+$counted = array_map(fn (int $number): Server => create_server('us'.$number, $allowedEgg), [1, 2, 3, 4]);
+foreach ([[20, 500, 300], [0, 600, 45], [0, 0, 20], [0, 0, 0]] as $index => [$cpu, $memory, $disk]) {
     Server::query()->whereKey($counted[$index]->id)->update(['cpu' => $cpu, 'memory' => $memory, 'disk' => $disk]);
 }
 check('the usage counts every resource on its own', (array) app(UsageQuery::class)->fresh($alice->id), [
-    'cpu' => 20, 'memory' => 1100, 'disk' => 345, 'servers' => 3, 'unlimitedCpuServers' => 2, 'unlimitedMemoryServers' => 1, 'unlimitedDiskServers' => 1,
+    'cpu' => 20, 'memory' => 1100, 'disk' => 365, 'servers' => 4, 'unlimitedCpuServers' => 3, 'unlimitedMemoryServers' => 2, 'unlimitedDiskServers' => 1,
 ]);
 
 reset_state(['allowed_eggs' => $usableEggs]);
