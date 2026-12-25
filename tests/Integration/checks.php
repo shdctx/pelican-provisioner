@@ -724,7 +724,9 @@ section('Placing servers of different users');
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $freeDuringCall = null;
-Http::fake(function () use (&$freeDuringCall) {
+$startsAfterInstall = null;
+Http::fake(function ($request) use (&$freeDuringCall, &$startsAfterInstall) {
+    $startsAfterInstall ??= $request['start_on_completion'] ?? null;
     $freeDuringCall ??= (int) DB::selectOne('SELECT IS_FREE_LOCK(?) AS free', [NamedLock::databaseName('pp_placement')])->free;
 
     return Http::response('', 204);
@@ -732,6 +734,7 @@ Http::fake(function () use (&$freeDuringCall) {
 check('a create works while the node is watched', outcome(fn () => create_server('pl1', $allowedEgg)), 'allowed');
 Http::swap(new HttpFactory(app('events')));
 check('the placement lock is free again when the node is called', $freeDuringCall, 1);
+check('and the node is told to start the server after the install', $startsAfterInstall, true);
 config()->set('pelican-provisioner.deployment_ports', '30000-30010');
 check('and after a create that found no port', [
     outcome(fn () => create_server('pl2', $allowedEgg)),
