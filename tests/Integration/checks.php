@@ -602,6 +602,18 @@ check('an amount above the maximum marks its field', $quotaErrors(['100', $tooMu
 check('four empty limits still save', $quotaErrors(['', '', '', '']), []);
 check('and so do four valid ones', $quotaErrors(['100', '1024', (string) ResourceAmounts::ABSOLUTE_MAX, '0']), []);
 file_put_contents($environmentFile, $before);
+$savedDefault = function (array $stored) use ($environmentFile, $before, $submitSettings): array {
+    $keys = ['default_cpu', 'default_memory', 'default_disk', 'default_server_limit'];
+    $result = $submitSettings(['database_limit' => 7], array_combine($keys, $stored));
+    $written = Dotenv::parse((string) file_get_contents($environmentFile));
+    file_put_contents($environmentFile, $before);
+
+    return [$result[1], $written['PROVISIONER_DATABASE_LIMIT'] ?? null, array_map(fn (string $key): ?string => $written[strtoupper(str_replace('default', 'PROVISIONER_GRANT', $key))] ?? null, $keys)];
+};
+$largest = (string) ResourceAmounts::ABSOLUTE_MAX;
+check('a default from before the maximum was lowered does not block other settings', $savedDefault(['400', '4294967295', '4294967295', '0']), ['', '7', ['400', $largest, $largest, '0']]);
+check('and a smaller one stays as it is', $savedDefault(['400', '4096', '10240', '2']), ['', '7', ['400', '4096', '10240', '2']]);
+check('and so does an empty one', $savedDefault(['', '', '', '']), ['', '7', ['', '', '', '']]);
 $manyEggs = [];
 foreach (range(1, 150) as $number) {
     $egg = Egg::query()->findOrFail($allowedEgg)->replicate()->forceFill(['uuid' => (string) Str::uuid(), 'name' => "Many $number"]);

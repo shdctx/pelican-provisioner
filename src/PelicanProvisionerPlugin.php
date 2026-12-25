@@ -85,10 +85,11 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             'allow_all_eggs' => $settings->allowAllEggs,
             // One id that is no longer an option would make the form refuse the whole selection.
             'allowed_eggs' => Egg::query()->whereIn('id', $settings->allowedEggIds)->pluck('id')->all(),
-            'default_cpu' => $settings->defaultQuota?->cpu,
-            'default_memory' => $settings->defaultQuota?->memory,
-            'default_disk' => $settings->defaultQuota?->disk,
-            'default_server_limit' => $settings->defaultQuota?->serverLimit,
+            // The form refuses more than ABSOLUTE_MAX, and older versions could save it.
+            'default_cpu' => $sanitizer->natural($settings->defaultQuota?->cpu),
+            'default_memory' => $sanitizer->natural($settings->defaultQuota?->memory),
+            'default_disk' => $sanitizer->natural($settings->defaultQuota?->disk),
+            'default_server_limit' => $sanitizer->natural($settings->defaultQuota?->serverLimit),
         ];
     }
 
