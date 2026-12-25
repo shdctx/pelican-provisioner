@@ -728,6 +728,25 @@ node_answers(404);
 check('a 404 on delete means the node has nothing left', outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'allowed');
 check('and removes the panel row', Server::query()->whereKey($server->id)->exists(), false);
 
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+$server = mark_installed(create_server('resized', $allowedEgg));
+$deleted = mark_installed(create_server('deleted', $allowedEgg));
+$token = DB::table('nodes')->where('id', $server->node_id)->value('daemon_token');
+DB::table('nodes')->where('id', $server->node_id)->update(['daemon_token' => 'from another APP_KEY']);
+check('a node token that cannot be decrypted fails a create', outcome(fn () => create_server('created', $allowedEgg)), 'unknown_server_creation_error');
+check('and a delete', outcome(fn () => provisioner()->delete($deleted)), 'unknown_server_creation_error');
+check('and leaves only the servers that are on the node', Server::query()->orderBy('id')->pluck('name')->all(), ['resized', 'deleted']);
+Filament::setCurrentPanel(Filament::getPanel('server'));
+Filament::setTenant(Server::query()->findOrFail($server->id));
+$texts = [];
+$saved = outcome(function () use ($alice, &$texts): void {
+    $texts = notified(fn () => Livewire::actingAs($alice)->test(ServerResourcePage::class)->set('data.cpu', 20)->call('save'));
+});
+check('and a resize tells the owner that the node does not know the new size', [$saved, $texts], ['allowed', [trans('pelican-provisioner::strings.notifications.manual_restart_needed')]]);
+check('which is stored', Server::query()->findOrFail($server->id)->cpu, 20);
+DB::table('nodes')->where('id', $server->node_id)->update(['daemon_token' => $token]);
+check('with the right token the delete works', [outcome(fn () => provisioner()->delete($deleted)), Server::query()->pluck('name')->all()], ['allowed', ['resized']]);
+
 section('Placing servers of different users');
 
 reset_state(['allowed_eggs' => $usableEggs]);

@@ -184,7 +184,7 @@ final class ServerProvisioner
 
         try {
             app(DaemonServerRepository::class)->setServer($server)->sync();
-        } catch (ConnectionException|RequestException $exception) {
+        } catch (Throwable $exception) {
             // Not the exception's message, which can quote the node's address or its answer.
             $reason = $exception instanceof RequestException
                 ? 'HTTP '.$exception->response->status()
@@ -196,7 +196,10 @@ final class ServerProvisioner
                 'reason' => $reason,
             ]);
 
-            throw $exception;
+            // The size is saved, so the page has to show the same warning for every error, such as a node token that cannot be decrypted.
+            throw $exception instanceof ConnectionException || $exception instanceof RequestException
+                ? $exception
+                : new ConnectionException($exception->getMessage(), 0, $exception);
         }
     }
 
