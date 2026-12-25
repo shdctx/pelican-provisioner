@@ -186,10 +186,10 @@ it('turns creation off when a stored setting is missing or corrupt', function (s
     'unreadable delete switch' => ['can_users_delete_servers', 'maybe'],
 ]);
 
-it('switches resizing and deleting off when their setting cannot be read', function () {
-    $settings = sanitizer()->fromConfig(['can_users_update_servers' => 'maybe', 'can_users_delete_servers' => 'maybe'] + storedSettings());
+it('reads a switch that cannot be read as off, also for the settings form', function () {
+    $settings = sanitizer()->fromConfig(['can_users_update_servers' => 'maybe', 'can_users_delete_servers' => 'maybe', 'allow_all_eggs' => 'maybe'] + storedSettings());
 
-    expect([$settings->usersCanUpdate, $settings->usersCanDelete])->toBe([false, false]);
+    expect([$settings->usersCanUpdate, $settings->usersCanDelete, $settings->allowAllEggs])->toBe([false, false, false]);
 });
 
 it('allows no egg, no deleting, and no default quota until an administrator saves them', function () {
