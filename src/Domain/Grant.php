@@ -16,7 +16,6 @@ final readonly class Grant
         public bool $allowAllEggs,
         public ?string $nodeMode,
         public mixed $allowedNodeIds,
-        public GrantSource $source,
     ) {}
 
     public static function override(
@@ -27,11 +26,11 @@ final readonly class Grant
         ?string $nodeMode,
         mixed $allowedNodeIds,
     ): self {
-        return new self($quota, $eggMode, $allowedEggIds, $allowAllEggs, $nodeMode, $allowedNodeIds, GrantSource::Override);
+        return new self($quota, $eggMode, $allowedEggIds, $allowAllEggs, $nodeMode, $allowedNodeIds);
     }
 
     public static function fallback(Quota $quota): self
     {
-        return new self($quota, null, null, false, null, null, GrantSource::Default);
+        return new self($quota, null, null, false, null, null);
     }
 }

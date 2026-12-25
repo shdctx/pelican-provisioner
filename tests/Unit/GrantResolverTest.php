@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use PelicanProvisioner\Domain\Grant;
 use PelicanProvisioner\Domain\GrantResolver;
-use PelicanProvisioner\Domain\GrantSource;
 use PelicanProvisioner\Domain\Quota;
 
 it('refuses a banned user before an override or the default', function () {
@@ -21,15 +20,13 @@ it('uses an override ahead of the saved default', function () {
     $decision = GrantResolver::decide(false, $override, new Quota(100, 100, 100, 2));
 
     expect($decision->allowed())->toBeTrue()
-        ->and($decision->grant)->toBe($override)
-        ->and($decision->grant?->source)->toBe(GrantSource::Override);
+        ->and($decision->grant)->toBe($override);
 });
 
 it('grants the saved default when the user has no override', function () {
     $decision = GrantResolver::decide(false, null, new Quota(100, 1024, 2048, 0));
 
     expect($decision->allowed())->toBeTrue()
-        ->and($decision->grant?->source)->toBe(GrantSource::Default)
         ->and($decision->grant?->quota)->toEqual(new Quota(100, 1024, 2048, 0))
         ->and($decision->grant?->quota->serverCap())->toBeNull()
         ->and($decision->grant?->eggMode)->toBeNull()

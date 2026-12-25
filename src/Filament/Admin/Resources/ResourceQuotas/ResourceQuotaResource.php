@@ -160,11 +160,11 @@ class ResourceQuotaResource extends Resource
                             ->relationship(
                                 name: 'user',
                                 titleAttribute: 'username',
-                                modifyQueryUsing: fn (Builder $query): Builder => self::selectableUsers($query)->select(['id', 'username', 'email'])->orderBy('username'),
+                                modifyQueryUsing: fn (Builder $query): Builder => AdminAudience::selectableUsers($query)->select(['id', 'username', 'email'])->orderBy('username'),
                             )
-                            ->searchable(self::canSeeEmails() ? ['username', 'email'] : ['username'])
+                            ->searchable(AdminAudience::canSeeEmails() ? ['username', 'email'] : ['username'])
                             ->searchDebounce(300)
-                            ->getOptionLabelFromRecordUsing(fn (User $user): string => self::canSeeEmails() ? $user->username.' ('.$user->email.')' : (string) $user->username)
+                            ->getOptionLabelFromRecordUsing(fn (User $user): string => AdminAudience::canSeeEmails() ? $user->username.' ('.$user->email.')' : (string) $user->username)
                             ->rules([
                                 fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                                     if (!AdminAudience::accepts($value)) {
@@ -244,17 +244,6 @@ class ResourceQuotaResource extends Resource
         return [
             'index' => ManageResourceQuotas::route('/'),
         ];
-    }
-
-    /** The rest of the panel does not let normal admins target root admins, so they cannot hand them a quota either. */
-    public static function selectableUsers(Builder $query): Builder
-    {
-        return AdminAudience::selectableUsers($query);
-    }
-
-    public static function canSeeEmails(): bool
-    {
-        return AdminAudience::canSeeEmails();
     }
 
     /** @return list<TextColumn> */

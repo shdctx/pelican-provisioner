@@ -53,27 +53,27 @@ final class QuotaHistory
     /**
      * @return array<string, string>
      */
-    public static function properties(?string $actor, ?Quota $before, ?Quota $after, string $unlimited = 'unlimited', string $suffix = ''): array
+    public static function properties(?string $actor, ?Quota $before, ?Quota $after, string $suffix = ''): array
     {
         return [
             'actor' => self::actor($actor),
-            ...self::limits('old', $before, $unlimited, $suffix),
-            ...self::limits('new', $after, $unlimited, $suffix),
+            ...self::limits('old', $before, $suffix),
+            ...self::limits('new', $after, $suffix),
         ];
     }
 
     /** @return array<string, string> */
-    private static function limits(string $side, ?Quota $quota, string $unlimited, string $suffix): array
+    private static function limits(string $side, ?Quota $quota, string $suffix): array
     {
         if ($quota === null) {
             return [];
         }
 
         return [
-            $side.'_cpu' => self::figure($quota->cpu, $unlimited, '%'),
-            $side.'_memory' => self::figure($quota->memory, $unlimited, $suffix),
-            $side.'_disk' => self::figure($quota->disk, $unlimited, $suffix),
-            $side.'_servers' => self::figure($quota->serverLimit, $unlimited),
+            $side.'_cpu' => self::figure($quota->cpu, '%'),
+            $side.'_memory' => self::figure($quota->memory, $suffix),
+            $side.'_disk' => self::figure($quota->disk, $suffix),
+            $side.'_servers' => self::figure($quota->serverLimit),
         ];
     }
 
@@ -134,8 +134,8 @@ final class QuotaHistory
         return $name === '' ? 'system' : $name;
     }
 
-    private static function figure(?int $value, string $unlimited, string $unit = ''): string
+    private static function figure(?int $value, string $unit = ''): string
     {
-        return $value === null || $value === 0 ? $unlimited : $value.$unit;
+        return $value === null || $value === 0 ? 'unlimited' : $value.$unit;
     }
 }

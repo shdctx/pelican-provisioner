@@ -53,12 +53,11 @@ class QuotaOverview extends StatsOverviewWidget
 
     private function stat(string $label, int $used, int $limit, string $suffix, ?int $remaining, bool $unlimitedServer = false): Stat
     {
-        $unit = $suffix === '' ? '' : ($suffix === '%' ? '%' : $suffix);
-        $limitLabel = $limit > 0 ? $limit.$unit : '∞';
-        $stat = Stat::make($label, $used.$unit.' / '.$limitLabel)
+        $limitLabel = $limit > 0 ? $limit.$suffix : '∞';
+        $stat = Stat::make($label, $used.$suffix.' / '.$limitLabel)
             ->description($remaining === null
                 ? trans('pelican-provisioner::strings.unlimited')
-                : trans('pelican-provisioner::strings.widget.remaining', ['amount' => $remaining.$unit]));
+                : trans('pelican-provisioner::strings.widget.remaining', ['amount' => $remaining.$suffix]));
 
         if ($limit <= 0 || $remaining === null) {
             return $stat->color('primary');
@@ -69,7 +68,7 @@ class QuotaOverview extends StatsOverviewWidget
             return $stat->description(trans('pelican-provisioner::strings.widget.unlimited_server'))->color('danger');
         }
 
-        $ratio = $limit === 0 ? 0 : $used / $limit;
+        $ratio = $used / $limit;
 
         return $stat->color($ratio >= 0.9 ? 'danger' : ($ratio >= 0.7 ? 'warning' : 'success'));
     }

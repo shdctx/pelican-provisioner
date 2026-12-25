@@ -28,19 +28,19 @@ it('records who changed a quota and the old and new limits', function () {
 });
 
 it('writes unlimited limits as unlimited, distinct from a quota that did not exist', function () {
-    $properties = QuotaHistory::properties('ada', new Quota(0, 0, 0, 0), new Quota(0, 0, 0, null), 'no limit');
+    $properties = QuotaHistory::properties('ada', new Quota(0, 0, 0, 0), new Quota(0, 0, 0, null));
     $created = QuotaHistory::properties('ada', null, new Quota(0, 0, 0, null));
 
-    expect($properties['old_cpu'])->toBe('no limit')
-        ->and($properties['old_servers'])->toBe('no limit')
-        ->and($properties['new_servers'])->toBe('no limit')
+    expect($properties['old_cpu'])->toBe('unlimited')
+        ->and($properties['old_servers'])->toBe('unlimited')
+        ->and($properties['new_servers'])->toBe('unlimited')
         ->and($created)->not->toHaveKey('old_servers')
         ->and($created['new_servers'])->toBe('unlimited')
         ->and(QuotaHistory::properties('  <b>ada</b>  ', null, null)['actor'])->toBe('ada');
 });
 
 it('stores memory and disk with their unit, and leaves unlimited and missing limits without one', function () {
-    $properties = QuotaHistory::properties('ada', null, new Quota(100, 2048, 0, 2), suffix: ' MiB');
+    $properties = QuotaHistory::properties('ada', null, new Quota(100, 2048, 0, 2), ' MiB');
 
     expect($properties['new_memory'])->toBe('2048 MiB')
         ->and($properties['new_disk'])->toBe('unlimited')
