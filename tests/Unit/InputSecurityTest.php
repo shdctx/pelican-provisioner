@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use PelicanProvisioner\Domain\EggAllowlist;
+use PelicanProvisioner\Domain\EggChoice;
 use PelicanProvisioner\Domain\EggVariableDefinition;
 use PelicanProvisioner\Domain\EnvironmentBuilder;
 use PelicanProvisioner\Domain\InvalidEnvironmentException;
@@ -56,13 +56,11 @@ it('rejects names that hide or reorder what they appear to say', function () {
 });
 
 it('allows no egg unless it is listed or every egg is explicitly allowed', function () {
-    $allowlist = new EggAllowlist();
-
-    expect($allowlist->permits(4, [], false))->toBeFalse()
-        ->and($allowlist->permits(4, [4, 8], false))->toBeTrue()
-        ->and($allowlist->permits(5, [4, 8], false))->toBeFalse()
-        ->and($allowlist->permits(4, [], true))->toBeTrue()
-        ->and($allowlist->permits(0, [], true))->toBeFalse();
+    expect((new EggChoice(false, []))->permits(4))->toBeFalse()
+        ->and((new EggChoice(false, [4, 8]))->permits(4))->toBeTrue()
+        ->and((new EggChoice(false, [4, 8]))->permits(5))->toBeFalse()
+        ->and((new EggChoice(true, []))->permits(4))->toBeTrue()
+        ->and((new EggChoice(true, []))->permits(0))->toBeFalse();
 });
 
 it('keeps hidden and locked egg variables on their defaults', function () {

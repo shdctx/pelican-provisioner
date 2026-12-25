@@ -378,13 +378,7 @@ class CreateServerPage extends Page
 
         $settings = app(SettingsRepository::class)->current();
         $quota = $this->quota();
-        $choice = (new QuotaAllowlist())->eggs(
-            $settings->allowAllEggs,
-            $settings->allowedEggIds,
-            $quota?->eggMode,
-            $quota?->allowedEggIds,
-            (bool) $quota?->allowAllEggs,
-        );
+        $choice = (new QuotaAllowlist())->eggsFor($settings, $quota);
 
         if (!$settings->createUsable || (!$choice->allowAll && $choice->ids === [])) {
             $this->eggOptionCache = [];

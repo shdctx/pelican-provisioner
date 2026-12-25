@@ -95,13 +95,7 @@ final class QuotaAccess
             return false;
         }
 
-        $choice = $this->allowlist->eggs(
-            $settings->allowAllEggs,
-            $settings->allowedEggIds,
-            $grant->eggMode,
-            $grant->allowedEggIds,
-            $grant->allowAllEggs,
-        );
+        $choice = $this->allowlist->eggsFor($settings, $grant);
 
         if ($choice->allowAll) {
             return Egg::query()->whereNotIn('id', $choice->excludedIds)->exists();

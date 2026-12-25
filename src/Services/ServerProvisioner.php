@@ -29,7 +29,6 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PelicanProvisioner\Domain\DeploymentSettings;
-use PelicanProvisioner\Domain\EggAllowlist;
 use PelicanProvisioner\Domain\EggVariableDefinition;
 use PelicanProvisioner\Domain\EnvironmentBuilder;
 use PelicanProvisioner\Domain\Grant;
@@ -79,7 +78,6 @@ final class ServerProvisioner
         private readonly QuotaPolicy $policy,
         private readonly QuotaAccess $access,
         private readonly EnvironmentBuilder $environment,
-        private readonly EggAllowlist $eggs,
         private readonly QuotaAllowlist $allowlist,
     ) {}
 
@@ -292,15 +290,9 @@ final class ServerProvisioner
         }
 
         $grant = $decision->grant;
-        $eggChoice = $this->allowlist->eggs(
-            $settings->allowAllEggs,
-            $settings->allowedEggIds,
-            $grant->eggMode,
-            $grant->allowedEggIds,
-            $grant->allowAllEggs,
-        );
+        $eggChoice = $this->allowlist->eggsFor($settings, $grant);
 
-        if ($resolvedEggId === null || !$this->eggs->permits($resolvedEggId, $eggChoice->ids, $eggChoice->allowAll, $eggChoice->excludedIds)) {
+        if ($resolvedEggId === null || !$eggChoice->permits($resolvedEggId)) {
             $this->logDenied($actor, null, 'create', 'egg_not_allowed');
 
             throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
