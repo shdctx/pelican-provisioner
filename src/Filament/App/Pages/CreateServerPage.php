@@ -11,7 +11,6 @@ use App\Models\Egg;
 use App\Models\EggVariable;
 use App\Models\Node;
 use App\Models\User;
-use App\Services\Deployment\FindViableNodesService;
 use App\Services\Servers\RandomWordService;
 use BackedEnum;
 use Filament\Forms\Components\Hidden;
@@ -29,10 +28,13 @@ use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentView;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use PelicanProvisioner\Domain\AccessMode;
+use PelicanProvisioner\Domain\DeploymentSettings;
 use PelicanProvisioner\Domain\Grant;
 use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\PositiveId;
@@ -78,6 +80,9 @@ class CreateServerPage extends Page
 
     /** @var array<int, array<string, EggVariable>> */
     private array $trustedVariableCache = [];
+
+    /** @var Collection<int, Node>|null */
+    private ?Collection $nodeCache = null;
 
     public function getTitle(): string
     {
@@ -487,32 +492,44 @@ class CreateServerPage extends Page
             return [];
         }
 
-        $tagged = app(FindViableNodesService::class)->handle(
-            $requested->memory,
-            $requested->disk,
-            $requested->cpu,
-            $settings->tags,
-        )->pluck('id')->map(fn (mixed $id): int => (int) $id)->values()->all();
+        $this->nodeCache ??= $this->allowedNodes($quota, $settings);
+
+        return $this->nodeCache
+            ->filter(fn (Node $node): bool => $node->isViable($requested->memory, $requested->disk, $requested->cpu))
+            ->pluck('name', 'id')
+            ->all();
+    }
+
+    /** @return Collection<int, Node> The nodes this user may choose, with or without room, and what their servers already take. */
+    private function allowedNodes(Grant $quota, DeploymentSettings $settings): Collection
+    {
+        $allowlist = new QuotaAllowlist();
         $selected = QuotaAllowlist::ids($quota->allowedNodeIds);
-        $mode = AccessMode::parse($quota->nodeMode);
+        $nodes = Node::query()
+            ->withSum('servers', 'memory')
+            ->withSum('servers', 'disk')
+            ->withSum('servers', 'cpu')
+            ->where('maintenance_mode', false)
+            ->where(fn (Builder $query): Builder => AccessMode::parse($quota->nodeMode) === AccessMode::Overwrite
+                ? $query->whereIn('id', $selected)
+                : $query->where('public', true)->orWhereIn('id', $selected))
+            ->orderBy('name')
+            ->get();
 
-        if (($mode === AccessMode::Additive || $mode === AccessMode::Overwrite) && $selected !== []) {
-            $selected = Node::query()
-                ->whereIn('id', $selected)
-                ->get()
-                ->filter(fn (Node $node): bool => $node->isViable($requested->memory, $requested->disk, $requested->cpu))
-                ->map(fn (Node $node): int => (int) $node->id)
-                ->values()
-                ->all();
+        // A node without servers has no sum, and isViable() would then query each of its three sums again.
+        foreach ($nodes as $node) {
+            $node->servers_sum_memory ??= 0;
+            $node->servers_sum_disk ??= 0;
+            $node->servers_sum_cpu ??= 0;
         }
 
-        $allowed = (new QuotaAllowlist())->nodes($tagged, $quota->nodeMode, $selected);
+        $tagged = $nodes
+            ->filter(fn (Node $node): bool => $node->public && $allowlist->tagsAllow($settings->tags, (array) $node->tags))
+            ->map(fn (Node $node): int => (int) $node->id)
+            ->values()
+            ->all();
 
-        if ($allowed === []) {
-            return [];
-        }
-
-        return Node::query()->whereIn('id', $allowed)->where('maintenance_mode', false)->orderBy('name')->pluck('name', 'id')->all();
+        return $nodes->whereIn('id', $allowlist->nodes($tagged, $quota->nodeMode, $selected));
     }
 
     /** The node list is also empty while a size is missing or invalid. That field then has its own message. */
