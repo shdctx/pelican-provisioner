@@ -1829,6 +1829,16 @@ $bobQuota->delete();
 auth()->forgetUser();
 ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 1, 'memory' => 1, 'disk' => 1, 'server_limit' => 1])->delete();
 check('a change without a signed-in user is credited to the system', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_added')->latest('id')->first()?->properties?->get('actor'), 'system');
+
+$badges = fn (): array => [ResourceQuotaResource::getNavigationBadge(), QuotaBanResource::getNavigationBadge()];
+Cache::forget(ResourceQuota::COUNT_CACHE_KEY);
+Cache::forget(QuotaBan::COUNT_CACHE_KEY);
+$shown = [$badges()];
+$counted = [ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 1, 'memory' => 1, 'disk' => 1, 'server_limit' => 1]), QuotaBan::query()->create(['user_id' => $bob->id])];
+$shown[] = $badges();
+array_map(fn (ResourceQuota|QuotaBan $row): ?bool => $row->delete(), $counted);
+$shown[] = $badges();
+check('the menu counts follow a new and a deleted quota and ban at once', $shown, [['1', null], ['2', '1'], ['1', null]]);
 reset_state();
 
 section('Searching the quota list');
