@@ -267,7 +267,7 @@ $page = Livewire::actingAs($alice)->test(CreateServerPage::class)
     ->set('data.node_id', $untaggedNode)
     ->call('save');
 check('the create form places the server on the chosen node', $placedOn('form-node'), 'Public Untagged');
-$access(['node_mode' => 'overwrite', 'allowed_node_ids' => json_encode([$publicNode]), 'memory' => 100000]);
+$access(['node_mode' => 'overwrite', 'allowed_node_ids' => json_encode([$publicNode]), 'cpu' => 1000, 'memory' => 100000, 'disk' => 100000]);
 $nodeError = fn (?int $memory): ?string => Livewire::actingAs($alice)->test(CreateServerPage::class)
     ->set('data.name', 'form-full')
     ->set('data.egg_id', $allowedEgg)
@@ -296,7 +296,9 @@ check('but does not blame the room when the node went into maintenance or was ne
     $chosenNodeError($untaggedNode, 64),
 ], array_fill(0, 2, 'The selected node is invalid.'));
 Node::query()->whereKey($publicNode)->update(['maintenance_mode' => false]);
-check('a chosen node without room is refused by the service too', outcome(fn () => provisioner()->create('nf1', $allowedEgg, 10, 5000, 64, [], $publicNode)), 'node_not_allowed');
+// More cpu, memory, or disk than the public node has, one at a time.
+$tooLarge = [[401, 64, 64], [10, 5000, 64], [10, 64, 20481]];
+check('a chosen node without room for one resource is refused by the service too', array_map(fn (array $size): string => outcome(fn () => provisioner()->create('nf1', $allowedEgg, ...[...$size, [], $publicNode])), $tooLarge), array_fill(0, 3, 'node_not_allowed'));
 $access(['node_mode' => null, 'allowed_node_ids' => null, 'egg_mode' => null, 'allowed_egg_ids' => null, 'allow_all_eggs' => false]);
 
 reset_state(['allowed_eggs' => (string) $allowedEgg]);
@@ -572,12 +574,12 @@ as_user('alice');
 section('Resizing');
 
 reset_state(['allowed_eggs' => $usableEggs]);
-ResourceQuota::query()->where('user_id', $alice->id)->update(['memory' => 100000]);
+ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 1000, 'memory' => 100000, 'disk' => 100000]);
 as_user('alice');
-check('creating above node capacity is refused', outcome(fn () => create_server('u', $allowedEgg, memory: 50000)), 'no_viable_node_found');
+check('creating above node capacity is refused for every resource', array_map(fn (array $size): string => outcome(fn () => create_server('u', $allowedEgg, ...$size)), $tooLarge), array_fill(0, 3, 'no_viable_node_found'));
 $server = mark_installed(create_server('v', $allowedEgg, memory: 100));
-check('growing past the node is refused', outcome(fn () => resize($server, 10, 50000, 64)), 'node_full');
-check('and changes nothing', Server::query()->findOrFail($server->id)->memory, 100);
+check('so is growing past the node', array_map(fn (array $size): string => outcome(fn () => resize($server, ...$size)), [[401, 100, 64], [10, 5000, 64], [10, 100, 20481]]), array_fill(0, 3, 'node_full'));
+check('and changes nothing', Server::query()->findOrFail($server->id)->only(['cpu', 'memory', 'disk']), ['cpu' => 10, 'memory' => 100, 'disk' => 64]);
 check('growing within the node works', outcome(fn () => resize($server, 10, 200, 64)), 'allowed');
 check('and is saved', Server::query()->findOrFail($server->id)->memory, 200);
 Server::query()->whereKey($server->id)->update(['memory' => 5000]);
@@ -586,8 +588,6 @@ Server::query()->whereKey($server->id)->update(['memory' => 5000]);
 check('so does growing the cpu while the memory shrinks', outcome(fn () => resize($server, 20, 4500, 64)), 'allowed');
 check('and while the memory stays the same', outcome(fn () => resize($server, 30, 4500, 64)), 'allowed');
 check('the overfull memory itself cannot grow', outcome(fn () => resize($server, 30, 4501, 64)), 'node_full');
-ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 1000]);
-as_user('alice');
 check('nor can the cpu grow past the node while the memory shrinks', outcome(fn () => resize($server, 401, 4400, 64)), 'node_full');
 check('the node keeps its own limits', Node::query()->findOrFail($server->node_id)->only(['memory', 'disk', 'cpu']), ['memory' => 4096, 'disk' => 20480, 'cpu' => 400]);
 
