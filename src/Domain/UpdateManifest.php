@@ -32,7 +32,7 @@ final class UpdateManifest
             return "Uninstall Pelican Provisioner before installing this zip. Uninstall drops the quota and ban tables. The new install starts empty.\n";
         }
 
-        return "Update from the plugin list. Overrides, bans, and settings are kept.\n";
+        return "Update from the plugin list. Overrides, bans, and settings are kept. If you update from 0.5.0 or older: extra allocations per server now gives the number you enter. If you entered one more than you wanted, lower it by one.\n";
     }
 
     public static function updateUrl(): string
