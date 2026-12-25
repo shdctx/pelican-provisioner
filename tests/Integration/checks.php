@@ -953,6 +953,22 @@ $offeredOnUserPage = function (User $owner): array {
 };
 check('an editor can add a quota or a ban on the page of a normal user', $offeredOnUserPage($bob), [true, true]);
 check('but not on the page of a root admin', $offeredOnUserPage($admin), [false, false]);
+$lastEntry = (int) ActivityLog::query()->max('id');
+/** Whether the page offers to lift the ban, and whether the user is still banned after trying. */
+$liftOnUserPage = function (User $owner, string $pageClass): array {
+    QuotaBan::query()->firstOrCreate(['user_id' => $owner->id]);
+    $page = Livewire::actingAs(as_user('qadmin'))->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $owner, 'pageClass' => $pageClass])
+        ->call('mountAction', 'lift', [], ['table' => true]);
+    $offered = (array) $page->get('mountedActions') !== [];
+    $page->call('callMountedAction');
+    $banned = QuotaBan::query()->where('user_id', $owner->id)->exists();
+    QuotaBan::query()->where('user_id', $owner->id)->delete();
+
+    return [$offered, $banned];
+};
+check('an editor can lift the ban of a normal user there', [$liftOnUserPage($bob, EditUser::class), $liftOnUserPage($bob, ViewUser::class)], [[true, false], [true, false]]);
+check('but not the ban of a root admin', [$liftOnUserPage($admin, EditUser::class), $liftOnUserPage($admin, ViewUser::class)], [[false, true], [false, true]]);
+ActivityLog::query()->where('id', '>', $lastEntry)->delete();
 $qadmin->syncRoles([Role::query()->where('name', 'QuotaViewer')->firstOrFail()]);
 $editor->delete();
 app(PermissionRegistrar::class)->forgetCachedPermissions();
