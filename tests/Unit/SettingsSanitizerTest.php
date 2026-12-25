@@ -178,12 +178,40 @@ it('turns creation off when a stored setting is missing or corrupt', function (s
     'missing ports' => ['deployment_ports', null],
     'missing allow-all switch' => ['allow_all_eggs', null],
     'unreadable allow-all switch' => ['allow_all_eggs', 'maybe'],
+    'unreadable database limit' => ['database_limit', 'abc'],
+    'unreadable allocation limit' => ['allocation_limit', 'abc'],
+    'unreadable backup limit' => ['backup_limit', 'abc'],
+    'unreadable subdomain limit' => ['subdomain_limit', 'abc'],
+    'unreadable resize switch' => ['can_users_update_servers', 'maybe'],
+    'unreadable delete switch' => ['can_users_delete_servers', 'maybe'],
 ]);
+
+it('switches resizing and deleting off when their setting cannot be read', function () {
+    $settings = sanitizer()->fromConfig(['can_users_update_servers' => 'maybe', 'can_users_delete_servers' => 'maybe'] + storedSettings());
+
+    expect([$settings->usersCanUpdate, $settings->usersCanDelete])->toBe([false, false]);
+});
+
+it('allows no egg, no deleting, and no default quota until an administrator saves them', function () {
+    $settings = sanitizer()->fromConfig(require dirname(__DIR__, 2).'/config/pelican-provisioner.php');
+
+    expect($settings)
+        ->createUsable->toBeTrue()
+        ->usersCanDelete->toBeFalse()
+        ->allowAllEggs->toBeFalse()
+        ->allowedEggIds->toBe([])
+        ->defaultQuota->toBeNull();
+});
 
 it('refuses tags the environment loader would expand', function () {
     expect(sanitizer()->tags('${SOME_VALUE}'))->toBeNull()
         ->and(sanitizer()->tags('$SOME_VALUE'))->toBeNull()
         ->and(sanitizer()->tags(['eu-west', 'EU (West) #2']))->toBe(['eu-west', 'EU (West) #2']);
+});
+
+it('refuses tags that would end the quotes in the environment file', function () {
+    expect(sanitizer()->tags(['a"b']))->toBeNull()
+        ->and(sanitizer()->tags(['a\\b']))->toBeNull();
 });
 
 it('counts the characters of a tag, not its bytes', function () {
@@ -265,7 +293,9 @@ it('fails closed when a port range would be ignored or too large', function () {
         ->and(sanitizer()->validPort('1024-2023'))->toBeTrue()
         ->and(sanitizer()->validPort('1024-2024'))->toBeFalse()
         ->and(sanitizer()->validPort('2000-1000'))->toBeFalse()
-        ->and(sanitizer()->validPort('0'))->toBeFalse();
+        ->and(sanitizer()->validPort('0'))->toBeFalse()
+        ->and(sanitizer()->validPort('65535'))->toBeTrue()
+        ->and(sanitizer()->validPort('65536'))->toBeFalse();
 });
 
 it('stores the default under names 0.3.0 never wrote, so an upgrade does not open self-service', function () {
