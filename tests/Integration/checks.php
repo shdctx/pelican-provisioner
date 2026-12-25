@@ -15,8 +15,10 @@ use App\Models\Egg;
 use App\Models\EggVariable;
 use App\Models\Node;
 use App\Models\NodeRole;
+use App\Models\Plugin;
 use App\Models\Role;
 use App\Models\Server;
+use App\Models\ServerTransfer;
 use App\Models\Subuser;
 use App\Models\User;
 use App\Services\Users\UserCreationService;
@@ -35,6 +37,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
@@ -113,6 +116,20 @@ check('and for no second one', $canAddPort(), false);
 reset_state(['allowed_eggs' => (string) $allowedEgg, 'allocation_limit' => '4294967295']);
 check('the largest value still fits the column', Server::query()->findOrFail(create_server('b3', $allowedEgg)->id)->allocation_limit, ResourceAmounts::ABSOLUTE_MAX);
 
+reset_state(['allowed_eggs' => (string) $allowedEgg, 'database_limit' => '2', 'backup_limit' => '3']);
+$server = Server::query()->findOrFail(create_server('b4', $allowedEgg)->id);
+check('the database and backup limits reach the server', [$server->database_limit, $server->backup_limit], [2, 3]);
+check('and it gets no swap, which no quota counts', [$server->swap, (bool) $server->oom_killer], [0, false]);
+
+// The column and the plugin that the panel's subdomains plugin would bring.
+Schema::table('servers', fn (Blueprint $table) => $table->unsignedInteger('subdomain_limit')->default(0));
+Plugin::query()->insert(['id' => 'subdomains', 'name' => 'Subdomains', 'status' => 'enabled']);
+reset_state(['allowed_eggs' => (string) $allowedEgg, 'subdomain_limit' => '4']);
+create_server('b5', $allowedEgg);
+check('the subdomain limit reaches the server', (int) Server::query()->where('name', 'b5')->value('subdomain_limit'), 4);
+Plugin::query()->whereKey('subdomains')->delete();
+Schema::table('servers', fn (Blueprint $table) => $table->dropColumn('subdomain_limit'));
+
 reset_state(['allow_all_eggs' => 'true']);
 check('allowing every egg is an explicit switch', outcome(fn () => create_server('d', $forbiddenEgg)), 'allowed');
 
@@ -138,6 +155,13 @@ reset_state(['allowed_eggs' => $usableEggs]);
 $server = create_server('i', $optionalEgg, rows: [['env_variable' => 'OPTIONAL_FLAG', 'variable_value' => null]]);
 check('a blank optional field is stored empty', stored_environment($server)['OPTIONAL_FLAG'], '');
 $hidden = EggVariable::query()->where('egg_id', $allowedEgg)->where('env_variable', 'HIDDEN_TOKEN');
+$hidden->clone()->update(['user_editable' => true]);
+$server = create_server('i2', $allowedEgg, rows: [
+    ['env_variable' => 'LOCKED_PATH', 'variable_value' => '/mine'],
+    ['env_variable' => 'HIDDEN_TOKEN', 'variable_value' => 'mine'],
+]);
+check('a value for a locked or a hidden variable is ignored', Arr::only(stored_environment($server), ['HIDDEN_TOKEN', 'LOCKED_PATH']), ['HIDDEN_TOKEN' => 'hidden-default-secret', 'LOCKED_PATH' => '/defaults']);
+$hidden->clone()->update(['user_editable' => false]);
 $hidden->clone()->update(['default_value' => '']);
 Filament::setCurrentPanel(Filament::getPanel('app'));
 $createThroughForm = fn () => Livewire::actingAs($alice)->test(CreateServerPage::class)
@@ -272,6 +296,7 @@ check('but does not blame the room when the node went into maintenance or was ne
     $chosenNodeError($untaggedNode, 64),
 ], array_fill(0, 2, 'The selected node is invalid.'));
 Node::query()->whereKey($publicNode)->update(['maintenance_mode' => false]);
+check('a chosen node without room is refused by the service too', outcome(fn () => provisioner()->create('nf1', $allowedEgg, 10, 5000, 64, [], $publicNode)), 'node_not_allowed');
 $access(['node_mode' => null, 'allowed_node_ids' => null, 'egg_mode' => null, 'allowed_egg_ids' => null, 'allow_all_eggs' => false]);
 
 reset_state(['allowed_eggs' => (string) $allowedEgg]);
@@ -419,6 +444,15 @@ foreach ([1, 2, 3] as $number) {
 check('over the server limit', outcome(fn () => create_server('p', $allowedEgg)), 'quota_exceeded');
 
 reset_state(['allowed_eggs' => $usableEggs]);
+$counted = array_map(fn (int $number): Server => create_server('us'.$number, $allowedEgg), [1, 2, 3]);
+foreach ([[0, 0, 300], [0, 500, 0], [20, 600, 45]] as $index => [$cpu, $memory, $disk]) {
+    Server::query()->whereKey($counted[$index]->id)->update(['cpu' => $cpu, 'memory' => $memory, 'disk' => $disk]);
+}
+check('the usage counts every resource on its own', (array) app(UsageQuery::class)->fresh($alice->id), [
+    'cpu' => 20, 'memory' => 1100, 'disk' => 345, 'servers' => 3, 'unlimitedCpuServers' => 2, 'unlimitedMemoryServers' => 1, 'unlimitedDiskServers' => 1,
+]);
+
+reset_state(['allowed_eggs' => $usableEggs]);
 $last = '';
 for ($attempt = 0; $attempt < 11; $attempt++) {
     $last = outcome(fn () => create_server('q', $allowedEgg, cpu: 999));
@@ -440,9 +474,20 @@ foreach (['bob' => 'a subuser', 'admin' => 'a root admin who is not the owner', 
     check("$who cannot delete", outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'http 403');
 }
 
+ResourceQuota::query()->insert(['user_id' => $bob->id, 'cpu' => 0, 'memory' => 0, 'disk' => 0, 'server_limit' => 0]);
+as_user('bob');
+check('a quota of their own does not let a subuser resize or delete it', [
+    outcome(fn () => resize($server, 20, 64, 64)),
+    outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))),
+], ['http 403', 'http 403']);
+ResourceQuota::query()->where('user_id', $bob->id)->delete();
+
 as_user('alice');
 check('the owner can open the resize page', ServerResourcePage::canAccess(), true);
 check('the owner can resize', outcome(fn () => resize($server, 20, 64, 64)), 'allowed');
+use_up_changes($alice);
+check('resizing is rate limited', outcome(fn () => resize($server, 30, 64, 64)), 'rate_limited');
+clear_rate_limits();
 check('a user with a quota can open the create page', CreateServerPage::canAccess(), true);
 
 as_user('bob');
@@ -476,10 +521,26 @@ check('switching resizing off stops the service', outcome(fn () => resize($serve
 config()->set('pelican-provisioner.can_users_update_servers', 'true');
 config()->set('pelican-provisioner.can_users_delete_servers', 'false');
 check('deleting is off by default', outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'http 403');
+Filament::setCurrentPanel(Filament::getPanel('server'));
+check('and the page has no delete button then', Livewire::actingAs($alice)->test(ServerResourcePage::class)->instance()->getAction('delete_server')?->isVisible(), false);
+Filament::setCurrentPanel(Filament::getPanel('app'));
+$settings = config('pelican-provisioner');
+config()->set('pelican-provisioner', null);
+check('without any settings nothing is allowed', [
+    outcome(fn () => create_server('ns', $allowedEgg)),
+    outcome(fn () => resize($server, 30, 64, 64)),
+    outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))),
+], ['invalid_settings', 'http 403', 'http 403']);
+config()->set('pelican-provisioner', $settings);
+config()->set('pelican-provisioner.can_users_delete_servers', 'true');
 
 Server::query()->whereKey($server->id)->update(['owner_id' => $bob->id]);
 as_user('alice');
 check('a former owner cannot resize', outcome(fn () => resize($server, 30, 64, 64)), 'http 403');
+check('nor resize or delete it from a page opened before the change', [
+    outcome(fn () => provisioner()->updateResources(clone $server, 30, 64, 64)),
+    outcome(fn () => provisioner()->delete(clone $server)),
+], ['http 403', 'http 403']);
 Server::query()->whereKey($server->id)->update(['owner_id' => $alice->id]);
 Subuser::query()->where('server_id', $server->id)->delete();
 
@@ -587,6 +648,10 @@ foreach ([ServerState::InstallFailed, ServerState::ReinstallFailed] as $state) {
     check('a node under maintenance still blocks it', [$openAs('alice'), $removeAs('alice')], [false, 'http 403']);
     Node::query()->whereKey($server->node_id)->update(['maintenance_mode' => false]);
 
+    $transfer = ServerTransfer::query()->create(['server_id' => $server->id, 'old_node' => $server->node_id, 'new_node' => $privateNode, 'old_allocation' => $server->allocation_id, 'new_allocation' => $server->allocation_id]);
+    check('and so does a running transfer', [$openAs('alice'), $removeAs('alice')], [false, 'http 403']);
+    $transfer->delete();
+
     check('the owner cannot resize it', [$openAs('alice'), outcome(fn () => resize($server, 20, 64, 64))], [true, 'http 403']);
 
     $page = Livewire::actingAs(as_user('alice'))->test(ServerResourcePage::class);
@@ -681,6 +746,22 @@ Server::created(function (Server $server) use (&$steal, $existing): void {
 check('a port the admin area takes in between refuses the server', outcome(fn () => create_server('pl4', $allowedEgg)), 'busy');
 check('and leaves only the first server', Server::query()->pluck('name')->all(), ['pl3']);
 
+$duringCreate = null;
+Server::created(function () use (&$duringCreate): void {
+    if ($duringCreate !== null) {
+        [$change, $duringCreate] = [$duringCreate, null];
+        $change();
+    }
+});
+foreach ([
+    'a ban' => [fn () => QuotaBan::query()->insert(['user_id' => $alice->id]), 'forbidden'],
+    'a lowered quota' => [fn () => ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 5]), 'quota_exceeded'],
+] as $name => [$change, $failure]) {
+    reset_state(['allowed_eggs' => $usableEggs]);
+    $duringCreate = $change;
+    check("$name saved during a create refuses the server and removes it", [outcome(fn () => create_server('pl8', $allowedEgg)), Server::query()->count()], [$failure, 0]);
+}
+
 reset_state(['allowed_eggs' => $usableEggs, 'deployment_ports' => '25571']);
 $old = create_server('pl5', $allowedEgg);
 Allocation::query()->where('server_id', $old->id)->update(['server_id' => null]);
@@ -692,9 +773,17 @@ section('Create button');
 
 reset_state(['allowed_eggs' => $usableEggs]);
 check('a quota with an allowed egg can open the form', app(QuotaAccess::class)->canChooseAnEgg($alice->id), true);
+Filament::setCurrentPanel(Filament::getPanel('app'));
+$button = fn (): array => [CreateServerAction::make()->isDisabled(), CreateServerAction::make()->getTooltip()];
+check('and the button works', $button(), [false, null]);
+create_server('full', $allowedEgg, cpu: 200);
+as_user('alice');
+check('but not once the quota is used up', $button(), [true, trans('pelican-provisioner::strings.quota_full')]);
+remove_all_servers();
 ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => 'overwrite', 'allowed_egg_ids' => json_encode([])]);
 as_user('alice');
 check('a quota that allows no egg is not offered the form', app(QuotaAccess::class)->canChooseAnEgg($alice->id), false);
+check('and its button is off', $button(), [true, $noEggs]);
 ResourceQuota::query()->where('user_id', $alice->id)->update(['allowed_egg_ids' => json_encode([$forbiddenEgg])]);
 as_user('alice');
 check('a quota that adds its own egg is offered the form', app(QuotaAccess::class)->canChooseAnEgg($alice->id), true);
@@ -1841,6 +1930,13 @@ try {
 $held->release();
 check('a lock held by another request reports busy', $contended, 'busy');
 check('a free lock runs the callback', $lock->run(987656, fn (): string => 'ran'), 'ran');
+$takenAfterAMinute = $lock->run(987658, function (): bool {
+    Carbon::setTestNow(now()->addMinute());
+
+    return Cache::lock('pp_quota_987658', 1)->get();
+});
+Carbon::setTestNow();
+check('a create that takes a minute still holds it', $takenAfterAMinute, false);
 Cache::extend('unreachable', fn () => Cache::repository(new class extends ArrayStore
 {
     public function lock($name, $seconds = 0, $owner = null)
