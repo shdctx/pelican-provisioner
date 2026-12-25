@@ -47,6 +47,8 @@ That does not cover a size of `0` under a finite quota. A server that is unlimit
 
 Creating is limited to 10 attempts per user in 10 minutes. Resizing and deleting share a limit of 30. If the panel runs on more than one machine, use Redis for the cache so that limit is shared. If the panel sends webhooks, do not use the `sync` queue: a slow webhook would hold up other users who create or resize at the same time.
 
+Locks stop two changes at the same time from both using the last of a quota, a port, or the room on a node. With MySQL or MariaDB they are held in the database. With any other database they are held in the cache, so several web servers need a shared one such as Redis. Database clusters such as Galera or Percona XtraDB are not supported, because these locks (`GET_LOCK`) only work inside one database server.
+
 ## Local panel
 
 `docker/compose.yml` runs the panel on SQLite with Wings beside it, for local testing only. Published ports listen on this machine only. From `docker/`:
