@@ -812,7 +812,7 @@ as_user('qadmin');
 $aliceBan->delete();
 $rootBan->delete();
 as_user('qadmin');
-check('an editor cannot pick a root admin', AdminAudience::selectableUsers(User::query())->pluck('username')->contains('admin'), false);
+check('an editor cannot pick a root admin', [AdminAudience::selectableUsers(User::query())->pluck('username')->contains('admin'), AdminAudience::accepts($admin->id)], [false, false]);
 check('an editor can pick other users', AdminAudience::selectableUsers(User::query())->pluck('username')->contains('alice'), true);
 $helper = Role::query()->create(['name' => 'Helper', 'guard_name' => 'web']);
 $helper->givePermissionTo(Permission::findOrCreate('create provisionerQuota', 'web'));
@@ -838,9 +838,27 @@ as_user('admin');
 check('a root admin can pick anyone', AdminAudience::selectableUsers(User::query())->pluck('username')->contains('admin'), true);
 check('a root admin sees emails', AdminAudience::canSeeEmails(), true);
 $rootQuota->delete();
+$editor->givePermissionTo(Permission::findOrCreate('viewList provisionerQuota', 'web'));
+app(PermissionRegistrar::class)->forgetCachedPermissions();
+$offeredOnUserPage = function (User $owner): array {
+    $actor = as_user('qadmin');
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $opens = fn (string $action): bool => (array) Livewire::actingAs($actor)->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $owner, 'pageClass' => EditUser::class])
+        ->call('mountAction', $action, [], ['table' => true])
+        ->get('mountedActions') !== [];
+
+    return [$opens('create'), $opens('ban')];
+};
+check('an editor can add a quota or a ban on the page of a normal user', $offeredOnUserPage($bob), [true, true]);
+check('but not on the page of a root admin', $offeredOnUserPage($admin), [false, false]);
 $qadmin->syncRoles([Role::query()->where('name', 'QuotaViewer')->firstOrFail()]);
 $editor->delete();
 app(PermissionRegistrar::class)->forgetCachedPermissions();
+as_user('qadmin');
+check('a view-only role sees the quota there and can add nothing', [ResourceQuotaRelationManager::canViewForRecord($bob, EditUser::class), $offeredOnUserPage($bob)], [true, [false, false]]);
+as_user('bob');
+check('and without a role the quota is not shown', ResourceQuotaRelationManager::canViewForRecord($bob, EditUser::class), false);
+Filament::setCurrentPanel(Filament::getPanel('app'));
 
 section('Administrators limited to some nodes');
 
@@ -1676,6 +1694,11 @@ foreach ([null, 'search_check'] as $connection) {
     check("a search for the escape character works on $database", $found('wow!%'), ['wow!%']);
     check("a lone wildcard matches nobody on $database", $found('%'), []);
 }
+as_user('qadmin');
+$quotas = ResourceQuota::query();
+AdminAudience::matchingUsers($quotas, 'find_1@');
+check('an administrator who cannot list users cannot search by email', $quotas->count(), 0);
+as_user('admin');
 foreach ($usernames as $username) {
     User::query()->where('username', $username)->first()?->delete();
 }
