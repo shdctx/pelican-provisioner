@@ -940,7 +940,7 @@ as_user('admin');
 check('a root admin can pick anyone', AdminAudience::selectableUsers(User::query())->pluck('username')->contains('admin'), true);
 check('a root admin sees emails', AdminAudience::canSeeEmails(), true);
 $rootQuota->delete();
-$editor->givePermissionTo(Permission::findOrCreate('viewList provisionerQuota', 'web'));
+$editor->givePermissionTo(Permission::findOrCreate('viewList provisionerQuota', 'web'), Permission::findOrCreate('viewList provisionerQuotaBan', 'web'));
 app(PermissionRegistrar::class)->forgetCachedPermissions();
 $offeredOnUserPage = function (User $owner): array {
     $actor = as_user('qadmin');
@@ -969,6 +969,20 @@ $liftOnUserPage = function (User $owner, string $pageClass): array {
 check('an editor can lift the ban of a normal user there', [$liftOnUserPage($bob, EditUser::class), $liftOnUserPage($bob, ViewUser::class)], [[true, false], [true, false]]);
 check('but not the ban of a root admin', [$liftOnUserPage($admin, EditUser::class), $liftOnUserPage($admin, ViewUser::class)], [[false, true], [false, true]]);
 ActivityLog::query()->where('id', '>', $lastEntry)->delete();
+/** What the user field of the create form finds for a name and for an email address. */
+$usersFound = function (string $username, string $list): array {
+    $actor = as_user($username);
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $field = Livewire::actingAs($actor)->test($list)
+        ->call('mountAction', 'create', [], ['table' => true])
+        ->instance()->getSchema('mountedActionSchema0')->getComponentByStatePath('user_id');
+
+    return [array_values($field->getSearchResults('bob')), array_values($field->getSearchResults('bob@integration'))];
+};
+foreach (['quota' => ManageResourceQuotas::class, 'ban' => ManageQuotaBans::class] as $form => $list) {
+    check("the $form form shows no emails to an editor who cannot list users and does not search them", $usersFound('qadmin', $list), [['bob'], []]);
+    check("but the $form form does for a root admin", $usersFound('admin', $list), array_fill(0, 2, ['bob (bob@integration.test)']));
+}
 $qadmin->syncRoles([Role::query()->where('name', 'QuotaViewer')->firstOrFail()]);
 $editor->delete();
 app(PermissionRegistrar::class)->forgetCachedPermissions();
