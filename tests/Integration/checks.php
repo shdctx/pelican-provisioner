@@ -961,10 +961,10 @@ NodeRole::query()->insert(['role_id' => $limited->id, 'node_id' => $publicNode])
 User::query()->where('username', 'qadmin')->firstOrFail()->syncRoles([$limited]);
 app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-$submit = function (string $username, string $action, array $values, ?ResourceQuota $record = null): array {
+$submit = function (string $username, string $action, array $values, ?ResourceQuota $record = null, string $list = ManageResourceQuotas::class): array {
     $actor = as_user($username);
     Filament::setCurrentPanel(Filament::getPanel('admin'));
-    $page = Livewire::actingAs($actor)->test(ManageResourceQuotas::class)
+    $page = Livewire::actingAs($actor)->test($list)
         ->call('mountAction', $action, [], ['table' => true, ...($record === null ? [] : ['recordKey' => (string) $record->id])]);
 
     foreach ($values as $field => $value) {
@@ -973,7 +973,7 @@ $submit = function (string $username, string $action, array $values, ?ResourceQu
 
     $page->call('callMountedAction');
 
-    return array_map(fn (string $key): string => Str::afterLast(Str::before($key, '.0'), '.'), array_keys($page->errors()->toArray()));
+    return $page->errors()->all();
 };
 $nodesOf = fn (User $user): array => ResourceQuota::query()->where('user_id', $user->id)->get(['node_mode', 'allowed_node_ids', 'cpu'])
     ->map(fn (ResourceQuota $quota): array => [$quota->node_mode, $quota->allowed_node_ids, $quota->cpu])->all();
@@ -1007,6 +1007,24 @@ $submit('qadmin', 'edit', ['node_mode' => 'overwrite', 'allowed_node_ids' => [$p
 check('or choose their own nodes, even over an old list without a mode', $nodesOf($bob), [['overwrite', [$publicNode], 30]]);
 
 $quota->delete();
+$limited->givePermissionTo(Permission::findOrCreate('viewList provisionerQuotaBan', 'web'), Permission::findOrCreate('create provisionerQuotaBan', 'web'));
+$elsewhere = Role::query()->create(['name' => 'Elsewhere', 'guard_name' => 'web']);
+$elsewhere->givePermissionTo(Permission::findOrCreate('viewList provisionerQuota', 'web'));
+NodeRole::query()->insert(['role_id' => $elsewhere->id, 'node_id' => $untaggedNode]);
+$bob->syncRoles([$elsewhere]);
+app(PermissionRegistrar::class)->forgetCachedPermissions();
+// The user list still offers this user, so only the rule of the form refuses. Panels before 1.0.1 do not protect them.
+$cannotTarget = [trans('pelican-provisioner::strings.admin.cannot_target')];
+check('a limited editor cannot give a quota or a ban to a user whose role covers another node', [
+    $submit('qadmin', 'create', Arr::except($limits, 'node_mode')),
+    $submit('qadmin', 'create', ['user_id' => $bob->id], list: ManageQuotaBans::class),
+    ResourceQuota::query()->where('user_id', $bob->id)->count(),
+    QuotaBan::query()->where('user_id', $bob->id)->count(),
+], $protects ? [$cannotTarget, $cannotTarget, 0, 0] : [[], [], 1, 1]);
+ResourceQuota::query()->where('user_id', $bob->id)->delete();
+QuotaBan::query()->where('user_id', $bob->id)->delete();
+$bob->syncRoles([]);
+$elsewhere->delete();
 User::query()->where('username', 'qadmin')->firstOrFail()->syncRoles([Role::query()->where('name', 'QuotaViewer')->firstOrFail()]);
 $limited->delete();
 ActivityLog::query()->where('id', '>', $lastEntry)->delete();
