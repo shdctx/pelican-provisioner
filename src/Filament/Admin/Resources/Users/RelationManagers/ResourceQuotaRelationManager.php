@@ -10,7 +10,6 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Forms\Components\TextInput;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
@@ -42,31 +41,11 @@ class ResourceQuotaRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        $suffix = config('panel.use_binary_prefix') ? ' MiB' : ' MB';
-
         return $table
             ->modelLabel(trans_choice('pelican-provisioner::strings.user_resource_limits', 1))
             ->pluralModelLabel(trans_choice('pelican-provisioner::strings.user_resource_limits', 2))
             ->columns([
-                TextColumn::make('cpu')
-                    ->label(trans('pelican-provisioner::strings.cpu'))
-                    ->badge()
-                    ->formatStateUsing(fn (int $state): string => $state > 0 ? $state.'%' : trans('pelican-provisioner::strings.unlimited')),
-                TextColumn::make('memory')
-                    ->label(trans('pelican-provisioner::strings.memory'))
-                    ->badge()
-                    ->formatStateUsing(fn (int $state): string => $state > 0 ? $state.$suffix : trans('pelican-provisioner::strings.unlimited')),
-                TextColumn::make('disk')
-                    ->label(trans('pelican-provisioner::strings.disk'))
-                    ->badge()
-                    ->formatStateUsing(fn (int $state): string => $state > 0 ? $state.$suffix : trans('pelican-provisioner::strings.unlimited')),
-                TextColumn::make('server_limit')
-                    ->label(trans('pelican-provisioner::strings.server_limit'))
-                    ->badge()
-                    ->placeholder(trans('pelican-provisioner::strings.no_limit'))
-                    ->formatStateUsing(fn (?int $state): string => $state === null || $state === 0
-                        ? trans('pelican-provisioner::strings.no_limit')
-                        : (string) $state),
+                ...ResourceQuotaResource::limitColumns(),
                 TextColumn::make('servers_used')
                     ->label(trans('pelican-provisioner::strings.servers'))
                     ->state(function (ResourceQuota $record): int {
@@ -97,42 +76,7 @@ class ResourceQuotaRelationManager extends RelationManager
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('cpu')
-                ->label(trans('pelican-provisioner::strings.cpu'))
-                ->helperText(trans('pelican-provisioner::strings.hint_unlimited'))
-                ->required()
-                ->integer()
-                ->minValue(0)
-                ->maxValue(ResourceQuotaResource::amountMaximum('cpu'))
-                ->rules([ResourceQuotaResource::amountRule()])
-                ->suffix('%'),
-            TextInput::make('memory')
-                ->label(trans('pelican-provisioner::strings.memory'))
-                ->helperText(trans('pelican-provisioner::strings.hint_unlimited'))
-                ->required()
-                ->integer()
-                ->minValue(0)
-                ->maxValue(ResourceQuotaResource::amountMaximum('memory'))
-                ->rules([ResourceQuotaResource::amountRule()])
-                ->suffix(config('panel.use_binary_prefix') ? 'MiB' : 'MB'),
-            TextInput::make('disk')
-                ->label(trans('pelican-provisioner::strings.disk'))
-                ->helperText(trans('pelican-provisioner::strings.hint_unlimited'))
-                ->required()
-                ->integer()
-                ->minValue(0)
-                ->maxValue(ResourceQuotaResource::amountMaximum('disk'))
-                ->rules([ResourceQuotaResource::amountRule()])
-                ->suffix(config('panel.use_binary_prefix') ? 'MiB' : 'MB'),
-            TextInput::make('server_limit')
-                ->label(trans('pelican-provisioner::strings.server_limit'))
-                ->helperText(trans('pelican-provisioner::strings.hint_server_limit'))
-                ->required()
-                ->integer()
-                ->minValue(0)
-                ->maxValue(ResourceQuotaResource::amountMaximum('server_limit'))
-                ->rules([ResourceQuotaResource::amountRule()])
-                ->formatStateUsing(ResourceQuotaResource::serverLimitState()),
+            ...ResourceQuotaResource::limitFields(),
             ...ResourceQuotaResource::allowlistFields(),
         ]);
     }

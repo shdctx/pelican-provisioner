@@ -120,25 +120,7 @@ class ResourceQuotaResource extends Resource
                     ->url(fn (ResourceQuota $quota): ?string => $quota->user !== null && user()?->can('update', $quota->user)
                         ? EditUser::getUrl(['record' => $quota->user])
                         : null),
-                TextColumn::make('cpu')
-                    ->label(trans('pelican-provisioner::strings.cpu'))
-                    ->badge()
-                    ->formatStateUsing(fn (int $state): string => self::formatAmount($state, '%')),
-                TextColumn::make('memory')
-                    ->label(trans('pelican-provisioner::strings.memory'))
-                    ->badge()
-                    ->formatStateUsing(fn (int $state): string => self::formatAmount($state, self::suffix())),
-                TextColumn::make('disk')
-                    ->label(trans('pelican-provisioner::strings.disk'))
-                    ->badge()
-                    ->formatStateUsing(fn (int $state): string => self::formatAmount($state, self::suffix())),
-                TextColumn::make('server_limit')
-                    ->label(trans('pelican-provisioner::strings.server_limit'))
-                    ->badge()
-                    ->placeholder(trans('pelican-provisioner::strings.no_limit'))
-                    ->formatStateUsing(fn (?int $state): string => $state === null || $state === 0
-                        ? trans('pelican-provisioner::strings.no_limit')
-                        : (string) $state),
+                ...self::limitColumns(),
                 TextColumn::make('servers_used')
                     ->label(trans('pelican-provisioner::strings.servers'))
                     ->badge(),
@@ -194,18 +176,7 @@ class ResourceQuotaResource extends Resource
                             ->dehydrated(fn (?ResourceQuota $record): bool => $record === null)
                             ->disabled(fn (?ResourceQuota $record): bool => $record !== null)
                             ->columnSpanFull(),
-                        self::quotaField('cpu', '%'),
-                        self::quotaField('memory', self::suffix()),
-                        self::quotaField('disk', self::suffix()),
-                        TextInput::make('server_limit')
-                            ->label(trans('pelican-provisioner::strings.server_limit'))
-                            ->helperText(trans('pelican-provisioner::strings.hint_server_limit'))
-                            ->integer()
-                            ->required()
-                            ->minValue(0)
-                            ->maxValue(self::amountMaximum('server_limit'))
-                            ->rules([self::amountRule()])
-                            ->formatStateUsing(self::serverLimitState()),
+                        ...self::limitFields(),
                         ...self::allowlistFields(),
                         TextEntry::make('current_usage')
                             ->label(trans('pelican-provisioner::strings.admin.usage_heading'))
@@ -283,6 +254,51 @@ class ResourceQuotaResource extends Resource
     public static function canSeeEmails(): bool
     {
         return AdminAudience::canSeeEmails();
+    }
+
+    /** @return list<TextColumn> */
+    public static function limitColumns(): array
+    {
+        return [
+            TextColumn::make('cpu')
+                ->label(trans('pelican-provisioner::strings.cpu'))
+                ->badge()
+                ->formatStateUsing(fn (int $state): string => self::formatAmount($state, '%')),
+            TextColumn::make('memory')
+                ->label(trans('pelican-provisioner::strings.memory'))
+                ->badge()
+                ->formatStateUsing(fn (int $state): string => self::formatAmount($state, self::suffix())),
+            TextColumn::make('disk')
+                ->label(trans('pelican-provisioner::strings.disk'))
+                ->badge()
+                ->formatStateUsing(fn (int $state): string => self::formatAmount($state, self::suffix())),
+            TextColumn::make('server_limit')
+                ->label(trans('pelican-provisioner::strings.server_limit'))
+                ->badge()
+                ->placeholder(trans('pelican-provisioner::strings.no_limit'))
+                ->formatStateUsing(fn (?int $state): string => $state === null || $state === 0
+                    ? trans('pelican-provisioner::strings.no_limit')
+                    : (string) $state),
+        ];
+    }
+
+    /** @return list<TextInput> */
+    public static function limitFields(): array
+    {
+        return [
+            self::quotaField('cpu', '%'),
+            self::quotaField('memory', self::suffix()),
+            self::quotaField('disk', self::suffix()),
+            TextInput::make('server_limit')
+                ->label(trans('pelican-provisioner::strings.server_limit'))
+                ->helperText(trans('pelican-provisioner::strings.hint_server_limit'))
+                ->integer()
+                ->required()
+                ->minValue(0)
+                ->maxValue(self::amountMaximum('server_limit'))
+                ->rules([self::amountRule()])
+                ->formatStateUsing(self::serverLimitState()),
+        ];
     }
 
     /** @return array<int, Select|Toggle> */
@@ -386,12 +402,12 @@ class ResourceQuotaResource extends Resource
     }
 
     /** An amount saved before ABSOLUTE_MAX was lowered may stay, or nothing else on that quota could be edited. */
-    public static function amountMaximum(string $name): Closure
+    private static function amountMaximum(string $name): Closure
     {
         return fn (?ResourceQuota $record): int => max(ResourceAmounts::ABSOLUTE_MAX, (int) $record?->getAttribute($name));
     }
 
-    public static function amountRule(): Closure
+    private static function amountRule(): Closure
     {
         // Filament evaluates a rule closure while building validation. The inner closure is the Laravel rule, which receives $attribute itself.
         return fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
@@ -404,7 +420,7 @@ class ResourceQuotaResource extends Resource
     }
 
     /** A copied quota can have no server limit at all. That means the same as 0, but the required field would refuse it. */
-    public static function serverLimitState(): Closure
+    private static function serverLimitState(): Closure
     {
         return fn (mixed $state, string $operation): mixed => $operation === 'create' ? $state : $state ?? 0;
     }
