@@ -8,6 +8,9 @@ use PelicanProvisioner\Domain\EnvironmentBuilder;
 use PelicanProvisioner\Domain\InvalidEnvironmentException;
 use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\InvalidServerNameException;
+use PelicanProvisioner\Domain\Quota;
+use PelicanProvisioner\Domain\QuotaPolicy;
+use PelicanProvisioner\Domain\QuotaViolationException;
 use PelicanProvisioner\Domain\ResourceAmountParser;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Domain\ServerName;
@@ -28,6 +31,17 @@ it('parses aggregate decimals and fails closed on garbage', function () {
     expect($usage->cpu)->toBe(150)
         ->and($usage->unlimitedMemoryServers)->toBe(1)
         ->and(UsageFactory::fromAggregate(['cpu' => 'nope'])->cpu)->toBe(ResourceAmounts::STORED_MAX + 1);
+});
+
+it('counts a missing aggregate column as used up, not as unused', function () {
+    $row = ['cpu' => 1, 'memory' => 1, 'disk' => 1, 'servers' => 1, 'unlimited_cpu' => 0, 'unlimited_memory' => 0, 'unlimited_disk' => 0];
+    $quota = new Quota(100, 100, 100, 5);
+
+    (new QuotaPolicy())->assertCanCreate($quota, UsageFactory::fromAggregate($row), new ResourceAmounts(1, 1, 1));
+
+    foreach (array_keys($row) as $column) {
+        expect(fn () => (new QuotaPolicy())->assertCanCreate($quota, UsageFactory::fromAggregate(array_diff_key($row, [$column => true])), new ResourceAmounts(1, 1, 1)))->toThrow(QuotaViolationException::class);
+    }
 });
 
 it('parses only canonical resource integers', function () {

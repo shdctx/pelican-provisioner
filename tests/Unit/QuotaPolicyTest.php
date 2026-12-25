@@ -168,7 +168,7 @@ it('rejects values above the database ceiling', function () {
 it('still counts correctly for a quota stored above that ceiling', function () {
     $quota = new Quota(4_294_967_295, 0, 0, null);
     $current = new ResourceAmounts(3_000_000_000, 1, 1);
-    $usage = UsageFactory::fromAggregate(['cpu' => '3000000000', 'memory' => '1', 'disk' => '1', 'servers' => '1']);
+    $usage = UsageFactory::fromAggregate(['cpu' => '3000000000', 'memory' => '1', 'disk' => '1', 'servers' => '1', 'unlimited_cpu' => '0', 'unlimited_memory' => '0', 'unlimited_disk' => '0']);
 
     expect($usage)->toEqual(Usage::fromServers([$current]))
         ->and(quotaPolicy()->maximum($quota->cpu, $usage->cpu, 0))->toBe(1_294_967_295)

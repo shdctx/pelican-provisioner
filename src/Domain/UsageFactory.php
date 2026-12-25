@@ -7,7 +7,7 @@ namespace PelicanProvisioner\Domain;
 final class UsageFactory
 {
     /**
-     * MySQL returns SUM() as a decimal string. Anything that is not a safe integer fails closed.
+     * MySQL returns SUM() as a decimal string. Anything that is not a safe integer fails closed, and so does a missing column.
      *
      * @param  array<string, int|string|null>  $row
      */
@@ -27,7 +27,7 @@ final class UsageFactory
     private static function column(int|string|null $value): int
     {
         if ($value === null) {
-            return 0;
+            return ResourceAmounts::STORED_MAX + 1;
         }
 
         if (is_int($value)) {
