@@ -309,7 +309,10 @@ class CreateServerPage extends Page
             ->hint(fn ($state): string => $this->hint($name, $state));
     }
 
-    /** @return array{min: int, max: int} */
+    /**
+     * @param  'cpu'|'memory'|'disk'  $resource
+     * @return array{min: int, max: int}
+     */
     private function bounds(string $resource): array
     {
         $quota = $this->quota();
@@ -320,22 +323,12 @@ class CreateServerPage extends Page
         }
 
         $usage = app(UsageQuery::class)->forOwner((int) $actor->id);
-        $limit = match ($resource) {
-            'cpu' => $quota->quota->cpu,
-            'memory' => $quota->quota->memory,
-            default => $quota->quota->disk,
+        [$limit, $used, $unlimited] = match ($resource) {
+            'cpu' => [$quota->quota->cpu, $usage->cpu, $usage->unlimitedCpuServers],
+            'memory' => [$quota->quota->memory, $usage->memory, $usage->unlimitedMemoryServers],
+            'disk' => [$quota->quota->disk, $usage->disk, $usage->unlimitedDiskServers],
         };
-        $used = match ($resource) {
-            'cpu' => $usage->cpu,
-            'memory' => $usage->memory,
-            default => $usage->disk,
-        };
-        $unlimited = match ($resource) {
-            'cpu' => $usage->unlimitedCpuServers,
-            'memory' => $usage->unlimitedMemoryServers,
-            default => $usage->unlimitedDiskServers,
-        };
-        $maximum = app(QuotaPolicy::class)->maximum((int) $limit, $used, $unlimited);
+        $maximum = app(QuotaPolicy::class)->maximum($limit, $used, $unlimited);
 
         if ($maximum === null) {
             return ['min' => 0, 'max' => ResourceAmounts::ABSOLUTE_MAX];
