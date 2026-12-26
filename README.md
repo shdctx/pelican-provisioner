@@ -26,11 +26,11 @@ An empty port list uses any free allocation on a matching node. Creation fails i
 
 A `PROVISIONER_*` variable set in the environment of the panel server or container overrides the value saved in the plugin settings. The settings form names such variables when you save.
 
-Save a default CPU, memory, disk, and server limit, or leave all four empty. A partial default is invalid and grants nothing. CPU, memory, and disk must be above 0. A server limit of 0 means no cap. Every user without an override uses a valid default, including existing accounts and accounts that register themselves. With no valid default, those users cannot create servers.
+Save a default CPU, memory, disk, and server limit, or leave all four empty. A partial default is invalid and grants nothing. CPU, memory, and disk must be above 0. A server limit of 0 means no cap. Every user without an override uses a valid default. That includes existing accounts, accounts that register themselves, and accounts the panel creates when someone invites a new email address as a subuser, even if registration is closed. A server owner can therefore get the default again with another address. With no valid default, those users cannot create servers.
 
 A row in Quotas replaces the default for that user. Deleting the row returns them to the default. With no valid default saved, they cannot create servers.
 
-Ban a user from their user page or the Bans list to stop them creating, resizing, and deleting, even when a default or an override exists. The override stays. Lifting the ban restores it.
+Ban a user from their user page or the Bans list to stop them creating, resizing, and deleting, even when a default or an override exists. The override stays. Lifting the ban restores it. A ban applies to one account. While a default is saved, a banned user who still has a server can invite another address, and that new account gets the default. To rule this out, leave the default empty and give each user an override.
 
 Root administrators can manage overrides and bans. Other roles need the Provisioner Quota and Provisioner Quota Ban permissions. They cannot manage a root administrator's override or ban, and they only see email addresses if they can also list users.
 
