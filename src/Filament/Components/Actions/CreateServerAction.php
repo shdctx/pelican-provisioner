@@ -8,6 +8,7 @@ use App\Models\User;
 use Filament\Actions\Action;
 use PelicanProvisioner\Filament\App\Pages\CreateServerPage;
 use PelicanProvisioner\Services\QuotaAccess;
+use PelicanProvisioner\Services\SettingsRepository;
 
 class CreateServerAction extends Action
 {
@@ -39,7 +40,7 @@ class CreateServerAction extends Action
             }
 
             if (!$access->canChooseAnEgg($actorId)) {
-                return trans('pelican-provisioner::strings.no_eggs');
+                return trans('pelican-provisioner::strings.'.(app(SettingsRepository::class)->current()->createUsable ? 'no_eggs' : 'notifications.invalid_settings'));
             }
 
             return $access->canSpendMinimum($actorId) ? null : trans('pelican-provisioner::strings.quota_full');

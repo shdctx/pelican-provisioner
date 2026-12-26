@@ -11,6 +11,7 @@ use App\Filament\App\Resources\Servers\Pages\ListServers;
 use App\Models\ActivityLog;
 use App\Models\Allocation;
 use App\Models\Egg;
+use App\Models\EggVariable;
 use App\Models\Node;
 use App\Models\Role;
 use App\Models\Server;
@@ -26,6 +27,7 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -40,6 +42,7 @@ use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\Pages\ManageResou
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\ResourceQuotaResource;
 use PelicanProvisioner\Filament\Admin\Resources\Users\RelationManagers\ResourceQuotaRelationManager;
 use PelicanProvisioner\Filament\App\Pages\CreateServerPage;
+use PelicanProvisioner\Filament\Components\Actions\CreateServerAction;
 use PelicanProvisioner\Filament\Server\Pages\ServerResourcePage;
 use PelicanProvisioner\Models\QuotaBan;
 use PelicanProvisioner\Models\ResourceQuota;
@@ -55,6 +58,8 @@ $allowedEgg = (int) $eggs['Audit Allowed'];
 $optionalEgg = (int) $eggs['Audit Optional'];
 $bigNumberEgg = (int) $eggs['Audit Big Number'];
 $forbiddenEgg = (int) $eggs['Audit Forbidden'];
+$unusualEgg = (int) $eggs['Audit Unusual Names'];
+$toggleEgg = (int) $eggs['Audit Toggles'];
 $usableEggs = implode(',', [$allowedEgg, $optionalEgg, $bigNumberEgg]);
 
 $alice = User::query()->where('username', 'alice')->firstOrFail();
@@ -105,7 +110,32 @@ check('a float from a number field is stored as written', stored_environment($se
 reset_state(['allowed_eggs' => $usableEggs]);
 $server = create_server('i', $optionalEgg, rows: [['env_variable' => 'OPTIONAL_FLAG', 'variable_value' => null]]);
 check('a blank optional field is stored empty', stored_environment($server)['OPTIONAL_FLAG'], '');
+$hidden = EggVariable::query()->where('egg_id', $allowedEgg)->where('env_variable', 'HIDDEN_TOKEN');
+$hidden->clone()->update(['default_value' => '']);
+Filament::setCurrentPanel(Filament::getPanel('app'));
+$createThroughForm = fn () => Livewire::actingAs($alice)->test(CreateServerPage::class)
+    ->set('data.name', 'hidden')
+    ->set('data.egg_id', $allowedEgg)
+    ->set('data.cpu', 10)
+    ->set('data.memory', 64)
+    ->set('data.disk', 64)
+    ->call('save');
+check('a hidden required variable without a default is not blamed on the user', notified($createThroughForm), ['This egg needs a startup value that you cannot set. Ask an administrator.']);
+$hidden->clone()->update(['default_value' => 'hidden-default-secret', 'rules' => json_encode(['required', 'integer'])]);
+check('nor one with an invalid default', outcome(fn () => create_server('j2', $allowedEgg)), 'invalid_fixed_variables');
+$hidden->clone()->update(['rules' => json_encode(['required', 'string'])]);
+$panelLog = fn (): string => implode('', array_map(fn (string $file): string => (string) file_get_contents($file), glob('/var/www/html/storage/logs/*.log') ?: []));
+$logs = $panelLog();
+check('the panel log names the variable', substr_count($logs, 'variables the user cannot change: HIDDEN_TOKEN.'), 2);
+check('and not its value', str_contains($logs, 'hidden-default-secret'), false);
 check('a blank required field is refused', outcome(fn () => create_server('j', $allowedEgg, rows: [['env_variable' => 'SERVER_JAR', 'variable_value' => null]])), 'invalid_variables');
+
+reset_state(['allowed_eggs' => (string) $unusualEgg]);
+$server = create_server('j2', $unusualEgg, rows: [
+    ['env_variable' => 'MOD-ID', 'variable_value' => '42'],
+    ['env_variable' => '2FA_CODE', 'variable_value' => 'abc'],
+]);
+check('names with a dash or a leading digit keep what was typed', stored_environment($server), ['2FA_CODE' => 'abc', 'MOD-ID' => '42']);
 
 section('Creating: egg and node access per quota');
 
@@ -139,6 +169,9 @@ check('replace mode with a list allows only that list', $createOn('eo2', $allowe
 reset_state(['allowed_eggs' => (string) $allowedEgg]);
 check('without a node mode a submitted node is refused', $createOn('nn1', $allowedEgg, $publicNode), 'node_not_allowed');
 check('and the panel picks a tagged public node', [$createOn('nn2', $allowedEgg, null), $placedOn('nn2')], ['allowed', 'Public Tagged']);
+Node::query()->whereKey($publicNode)->update(['maintenance_mode' => true]);
+check('but not while it is in maintenance', [$createOn('nn3', $allowedEgg, null), $placedOn('nn3')], ['no_viable_node_found', null]);
+Node::query()->whereKey($publicNode)->update(['maintenance_mode' => false]);
 
 reset_state(['allowed_eggs' => (string) $allowedEgg]);
 $access(['node_mode' => 'additive', 'allowed_node_ids' => json_encode([$privateNode])]);
@@ -157,6 +190,23 @@ check('replace mode refuses the tagged node it left out', $createOn('no2', $allo
 
 as_user('alice');
 Filament::setCurrentPanel(Filament::getPanel('app'));
+$offered = function () use ($alice, $allowedEgg): array {
+    $page = Livewire::actingAs($alice)->test(CreateServerPage::class)->set('data.egg_id', $allowedEgg)->set('data.cpu', 10)->set('data.memory', 64)->set('data.disk', 64);
+
+    return array_keys((new ReflectionMethod($page->instance(), 'nodeOptions'))->invoke($page->instance(), 10, 64, 64));
+};
+Node::query()->whereKey($untaggedNode)->update(['maintenance_mode' => true]);
+check('a chosen node in maintenance is refused and not offered', [$createOn('nm1', $allowedEgg, $untaggedNode), $offered()], ['node_not_allowed', []]);
+Node::query()->whereKey($untaggedNode)->update(['maintenance_mode' => false]);
+check('and offered again afterwards', $offered(), [$untaggedNode]);
+$page = Livewire::actingAs($alice)->test(CreateServerPage::class);
+$asksForSizes = fn (): bool => str_contains($page->html(), 'Enter CPU, memory, and disk first.');
+$asked = [$asksForSizes()];
+foreach (['cpu' => 10, 'memory' => 64, 'disk' => 64] as $field => $size) {
+    $page->set("data.$field", $size);
+    $asked[] = $asksForSizes();
+}
+check('the node field asks for the sizes until all three are filled in', $asked, [true, true, true, false]);
 $page = Livewire::actingAs($alice)->test(CreateServerPage::class)
     ->set('data.name', 'form-node')
     ->set('data.egg_id', $allowedEgg)
@@ -166,7 +216,50 @@ $page = Livewire::actingAs($alice)->test(CreateServerPage::class)
     ->set('data.node_id', $untaggedNode)
     ->call('save');
 check('the create form places the server on the chosen node', $placedOn('form-node'), 'Public Untagged');
+$access(['node_mode' => 'overwrite', 'allowed_node_ids' => json_encode([$publicNode]), 'memory' => 100000]);
+$nodeError = fn (?int $memory): ?string => Livewire::actingAs($alice)->test(CreateServerPage::class)
+    ->set('data.name', 'form-full')
+    ->set('data.egg_id', $allowedEgg)
+    ->set('data.cpu', 10)
+    ->set('data.memory', $memory)
+    ->set('data.disk', 64)
+    ->call('save')
+    ->errors()->toArray()['data.node_id'][0] ?? null;
+check('the form says when no node has room', $nodeError(50000), 'No node with free space is available. Ask an administrator.');
+check('and asks for a node when one has room or a size is missing', [$nodeError(64), $nodeError(null)], ['The node field is required.', 'The node field is required.']);
 $access(['node_mode' => null, 'allowed_node_ids' => null, 'egg_mode' => null, 'allowed_egg_ids' => null, 'allow_all_eggs' => false]);
+
+reset_state(['allowed_eggs' => (string) $allowedEgg]);
+$access(['node_mode' => 'additive', 'allowed_node_ids' => json_encode([$privateNode])]);
+provisioner()->create('port-holder', $allowedEgg, 10, 64, 64, [], $privateNode);
+$publicPorts = Allocation::query()->where('node_id', $publicNode);
+$publicPorts->clone()->update(['server_id' => Server::query()->where('name', 'port-holder')->value('id')]);
+$saveOn = fn (string $name, ?int $node): array => notified(fn () => Livewire::actingAs($alice)->test(CreateServerPage::class)
+    ->set('data.name', $name)
+    ->set('data.egg_id', $allowedEgg)
+    ->set('data.cpu', 10)
+    ->set('data.memory', 64)
+    ->set('data.disk', 64)
+    ->set('data.node_id', $node)
+    ->call('save'));
+check('a chosen node without a free port is named as the problem', $saveOn('port-public', $publicNode), ['This node has no free port. Choose another node or ask an administrator.']);
+check('and another node in the list still works', [$saveOn('port-private', $privateNode), $placedOn('port-private')], [[], 'Private Tagged']);
+$access(['node_mode' => null, 'allowed_node_ids' => null]);
+check('without a node choice the text stays general', $saveOn('port-none', null), ['No free port is available. Ask an administrator.']);
+$publicPorts->clone()->update(['server_id' => null]);
+
+section('Creating: invalid stored settings');
+
+$invalidSettings = 'Server creation is turned off because the plugin settings are invalid. Ask an administrator to save them again.';
+$noEggs = 'No eggs are available. Ask an administrator to allow at least one.';
+$eggPlaceholder = fn (): ?string => Livewire::actingAs($alice)->test(CreateServerPage::class)->instance()->form->getComponentByStatePath('egg_id')?->getPlaceholder();
+reset_state(['deployment_ports' => 'abc']);
+check('the button blames invalid settings and not the eggs', CreateServerAction::make()->getTooltip(), $invalidSettings);
+check('so does the egg field', $eggPlaceholder(), $invalidSettings);
+$page = Livewire::actingAs($alice)->test(CreateServerPage::class);
+check('and submitting', [notified(fn () => $page->call('save')), $page->errors()->toArray()], [[$invalidSettings], []]);
+reset_state();
+check('valid settings without an egg still say so', [CreateServerAction::make()->getTooltip(), $eggPlaceholder()], [$noEggs, $noEggs]);
 
 section('Creating: quota and rate limit');
 
@@ -279,13 +372,35 @@ check('a refused create reports a failure', outcome(fn () => create_server('y', 
 check('and leaves no row behind', Server::query()->count(), 0);
 check('and does not spend quota', app(UsageQuery::class)->fresh($alice->id)->servers, 0);
 check('and releases the allocation', Allocation::query()->whereNotNull('server_id')->count(), 0);
+$wingsTokenId = (string) file_get_contents('/tmp/wings-token-id');
+file_put_contents('/tmp/wings-token-id', 'another');
+check('an error answered with the wrong node token is not called a silent node', outcome(fn () => create_server('y', $allowedEgg)), 'unknown_server_creation_error');
+file_put_contents('/tmp/wings-token-id', $wingsTokenId);
 node_answers(204);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 1]);
+check('a node that cannot be reached is named as the reason', outcome(fn () => create_server('y', $allowedEgg)), 'node_did_not_answer');
+check('and leaves no row behind either', Server::query()->count(), 0);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 8080]);
 $server = mark_installed(create_server('z', $allowedEgg));
 node_answers(500);
 check('a refused delete reports a failure', outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'unknown_server_creation_error');
 check('and keeps the server', Server::query()->whereKey($server->id)->exists(), true);
 check('a refused sync still saves the new size', str_starts_with(outcome(fn () => resize($server, 20, 64, 64)), 'error RequestException'), true);
 check('and that size is stored', Server::query()->findOrFail($server->id)->cpu, 20);
+$syncFailures = function (): array {
+    $logs = implode('', array_map(fn (string $file): string => (string) file_get_contents($file), glob('/var/www/html/storage/logs/*.log') ?: []));
+    preg_match_all('/Could not sync resource limits.*/', $logs, $matches);
+
+    return $matches[0];
+};
+$lines = $syncFailures();
+check('the panel log names the status the node answered with', count($lines) === 1 && str_contains($lines[0], 'The node did not accept the change (HTTP 500).') && str_contains($lines[0], '"reason":"HTTP 500"'), true);
+$node = Node::query()->findOrFail($server->node_id);
+Node::query()->whereKey($node->id)->update(['daemon_connect' => 1]);
+check('an unreachable node still saves the new size', str_starts_with(outcome(fn () => resize($server, 30, 64, 64)), 'error ConnectionException'), true);
+Node::query()->whereKey($node->id)->update(['daemon_connect' => $node->daemon_connect]);
+$line = $syncFailures()[1] ?? '';
+check('and the log names the connection error without the address', [str_contains($line, '(ConnectionException).'), str_contains($line, '://')], [true, false]);
 node_answers(404);
 check('a 404 on delete means the node has nothing left', outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'allowed');
 check('and removes the panel row', Server::query()->whereKey($server->id)->exists(), false);
@@ -454,6 +569,8 @@ $rowKey = function ($page, string $environmentName): int|string {
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $page = $openCreateForm($allowedEgg, 'form-defaults');
+$buttonClasses = fn (string $html, string $attribute): ?string => preg_match('/<button\b(?=[^>]*'.$attribute.')[^>]*\sclass="([^"]*)"/', $html, $match) === 1 ? $match[1] : null;
+check('the create button has the classes of the primary button', $buttonClasses($page->html(), 'wire:click="save"'), $buttonClasses(Blade::render('<x-filament::button>Create</x-filament::button>'), 'type="button"'));
 $rows = array_values((array) $page->get('data.variables'));
 $rowFields = array_keys($rows[0] ?? []);
 sort($rowFields);
@@ -471,6 +588,29 @@ $key = $rowKey($page, 'BUILD_NUM');
 $page->set("data.variables.$key.variable_value", 'abc')->call('save');
 check('the rules from the database refuse a bad value', array_key_exists("data.variables.$key.variable_value", $page->errors()->toArray()), true);
 check('and nothing is created', Server::query()->where('name', 'form-invalid')->exists(), false);
+$page = $openCreateForm($allowedEgg, 'form-required');
+$key = $rowKey($page, 'SERVER_JAR');
+$page->set("data.variables.$key.variable_value", '')->call('save');
+check('a blank required field is refused in the form', array_keys($page->errors()->toArray()), ["data.variables.$key.variable_value"]);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+$locked = EggVariable::query()->where('egg_id', $allowedEgg)->where('env_variable', 'LOCKED_PATH');
+$locked->clone()->update(['default_value' => '']);
+$page = $openCreateForm($allowedEgg, 'form-locked');
+check('a locked required field without a default is not blamed on the user', [notified(fn () => $page->call('save')), $page->errors()->toArray()], [['This egg needs a startup value that you cannot set. Ask an administrator.'], []]);
+check('and the panel log names it', substr_count($panelLog(), 'variables the user cannot change: LOCKED_PATH.'), 1);
+$locked->clone()->update(['default_value' => '/defaults']);
+$page->call('save');
+check('and the open form works once the egg has a default', Server::query()->where('name', 'form-locked')->exists(), true);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 1]);
+$page = $openCreateForm($allowedEgg, 'form-silent');
+check('the form says that the node did not answer', notified(fn () => $page->call('save')), ['The panel got no answer from the node, so no server was added. Trying again later may help. If it does not, ask an administrator.']);
+check('and the message stays until it is closed', notified(fn () => $page->call('save'), 'duration'), ['persistent']);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 8080]);
+$page->call('save');
+check('and the open form works once it answers again', Server::query()->where('name', 'form-silent')->exists(), true);
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $page = $openCreateForm($optionalEgg, 'form-blank');
@@ -489,6 +629,38 @@ reset_state(['allowed_eggs' => $usableEggs]);
 $page = $openCreateForm($forbiddenEgg, 'form-forbidden');
 check('an egg outside the list shows no variables', array_values((array) $page->get('data.variables')), []);
 
+reset_state(['allowed_eggs' => (string) $toggleEgg]);
+$page = $openCreateForm($toggleEgg, 'form-toggles');
+check('a toggle starts as its default, and a blank default or a select stays as it is', array_column((array) $page->get('data.variables'), 'variable_value', 'env_variable'), [
+    'TOGGLE_OFF' => 0, 'TOGGLE_ON' => 1, 'TOGGLE_WORD' => 0, 'TOGGLE_BLANK' => '', 'TOGGLE_LOCKED' => 0, 'CHOICE' => '0', 'TOGGLE_STRING' => 1,
+]);
+$page->call('save');
+$server = Server::query()->where('name', 'form-toggles')->first();
+check('and what it shows is stored', $server ? stored_environment($server) : $page->errors()->toArray(), [
+    'CHOICE' => '0', 'TOGGLE_BLANK' => '', 'TOGGLE_LOCKED' => '0', 'TOGGLE_OFF' => '0', 'TOGGLE_ON' => '1', 'TOGGLE_STRING' => '1', 'TOGGLE_WORD' => '0',
+]);
+reset_state(['allowed_eggs' => (string) $toggleEgg]);
+$page = $openCreateForm($toggleEgg, 'form-toggled');
+$page->set('data.variables.'.$rowKey($page, 'TOGGLE_OFF').'.variable_value', true)->call('save');
+$server = Server::query()->where('name', 'form-toggled')->first();
+check('a toggle switched on is stored as 1', $server ? stored_environment($server)['TOGGLE_OFF'] : null, '1');
+$storedToggle = function (string $name, bool $on) use ($openCreateForm, $rowKey, $toggleEgg): ?string {
+    $page = $openCreateForm($toggleEgg, $name);
+    $page->set('data.variables.'.$rowKey($page, 'TOGGLE_STRING').'.variable_value', $on)->call('save');
+    $server = Server::query()->where('name', $name)->first();
+
+    return $server ? stored_environment($server)['TOGGLE_STRING'] : null;
+};
+check('a toggle that also has the rule string can be switched on and off', [$storedToggle('form-string-on', true), $storedToggle('form-string-off', false)], ['1', '0']);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 0]);
+$page = $openCreateForm($allowedEgg, 'form-unlimited')->set('data.cpu', 0);
+$unlimitedHelp = 'Your quota sets no limit here. 0 means unlimited.';
+check('only a field without a limit says that 0 means unlimited', [substr_count($page->html(), $unlimitedHelp), substr_count($page->html(), 'You can use at most what you have left.')], [1, 2]);
+$page->call('save');
+check('and 0 is accepted there', [$page->errors()->toArray(), Server::query()->where('name', 'form-unlimited')->first()?->cpu], [[], 0]);
+
 section('Resize form, used normally');
 
 reset_state(['allowed_eggs' => $usableEggs]);
@@ -506,6 +678,30 @@ sort($fields);
 check('the browser receives only the three fields', $fields, ['cpu', 'disk', 'memory']);
 $page->set('data.memory', 128)->call('save');
 check('a size inside the quota saves', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->memory], [[], 128]);
+check('and says that a restart is rarely needed', notified(fn () => $openResizeForm()->call('save')), ['The new limits usually apply right away. Restart the server if its programs still use the old ones.']);
+node_answers(500);
+check('a size the node refuses is not blamed on a silent node', notified(fn () => $openResizeForm()->set('data.memory', 130)->call('save')), ['The panel saved the new limits, but the node did not accept the change. Restart the server later to apply them. If that does not help, ask an administrator.']);
+node_answers(204);
+config()->set('pelican-provisioner.can_users_delete_servers', 'true');
+$deleteThroughPage = fn (string $field = 'body'): array => notified(fn () => $openResizeForm()->call('mountAction', 'delete_server')->call('callMountedAction'), $field);
+node_answers(500);
+check('a delete the node refuses warns that data may be gone and says what to do', $deleteThroughPage(), ['The server could not be deleted. Some or all of its data may already be gone. Try again. If it still fails, ask an administrator to check the panel log.']);
+check('and stays until it is closed', $deleteThroughPage('duration'), ['persistent']);
+node_answers(204);
+config()->set('database.connections.second', config('database.connections.'.config('database.default')));
+// The name comes from the query the plugin sends, so this check does not have to know how it is built.
+DB::enableQueryLog();
+app(UserLock::class)->run($alice->id, fn () => null);
+$lockName = collect(DB::getQueryLog())->first(fn (array $query): bool => str_contains($query['query'], 'GET_LOCK'))['bindings'][0];
+DB::disableQueryLog();
+DB::flushQueryLog();
+DB::connection('second')->select('SELECT GET_LOCK(?, 0)', [$lockName]);
+check('a delete during another change asks to wait a moment', $deleteThroughPage(), ['Another change is already running. Wait a moment and try again.']);
+DB::purge('second');
+use_up_changes($alice);
+check('a delete over the rate limit asks to wait a few minutes', $deleteThroughPage(), ['Too many changes in a short time. Wait a few minutes and try again.']);
+check('and none of them removed the server', Server::query()->whereKey($server->id)->exists(), true);
+clear_rate_limits();
 $page = $openResizeForm()->set('data.memory', 999999)->call('save');
 check('a size over the quota is refused with the right limit', $page->errors()->toArray()['data.memory'][0] ?? null, 'The memory may not be greater than 2048.');
 ResourceQuota::query()->where('user_id', $alice->id)->update(['memory' => 64]);

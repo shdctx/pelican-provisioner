@@ -52,14 +52,13 @@ it('stores memory and disk with their unit, and leaves unlimited and missing lim
 it('names the server, owner, egg, and size in the panel log', function () {
     $created = ProvisionerLog::created('Survival', 'ada', 'Paper', 100, 2048, 0, ' MiB');
     $denied = ProvisionerLog::denied('ada', 'resize', 'not_owner', 'Survival');
-    $sync = ProvisionerLog::syncFailed('Survival', 'ada');
+    $sync = ProvisionerLog::syncFailed('Survival', 'ada', 'HTTP 500');
 
     expect($created)->toBe('Created server "Survival" for ada with the Paper egg (100% CPU, 2048 MiB memory, unlimited disk).')
         ->and($denied)->toContain('ada')
         ->and($denied)->toContain('Survival')
         ->and($denied)->toContain('not_owner')
-        ->and($sync)->toContain('Survival')
-        ->and($sync)->toContain('ada')
+        ->and($sync)->toBe('Could not sync resource limits for server "Survival" owned by ada. The node did not accept the change (HTTP 500).')
         ->and($created)->not->toBe('pelican-provisioner.created')
         ->and($denied)->not->toBe('pelican-provisioner.denied');
 });

@@ -14,7 +14,7 @@ The panel finds new releases through the update manifest on that page and offers
 
 ## Configure
 
-Tag public nodes that should receive these servers with `user_creatable_servers`, or set another tag in the plugin settings. An empty tag list uses every public node.
+Tag public nodes that should receive these servers with `user_creatable_servers`, or set another tag in the plugin settings. An empty tag list uses every public node. Nodes in maintenance are skipped.
 
 No egg can be used until it is selected under Allowed eggs. An empty list means nobody can create a server. Allow every egg includes eggs added later. Anyone who runs a server can read that egg's hidden variables from inside it. Leave eggs with privileged install scripts off the list unless that is intentional.
 
