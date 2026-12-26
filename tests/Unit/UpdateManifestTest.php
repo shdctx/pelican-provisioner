@@ -35,3 +35,9 @@ it('sets the version from the tag on the release branch', function () {
         ->and($workflow)->toContain('release/$TAG')
         ->and($workflow)->toContain('--draft');
 });
+
+it('puts the list of merged pull requests below the upgrade note', function () {
+    $workflow = (string) file_get_contents(dirname(__DIR__, 2).'/.github/workflows/release.yml');
+
+    expect($workflow)->toMatch('/gh release create .*--notes-file dist\/release-notes\.md --generate-notes/');
+});
