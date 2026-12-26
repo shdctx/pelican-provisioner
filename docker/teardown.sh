@@ -8,12 +8,15 @@ cd "$(dirname "$0")"
 PWD="$(pwd -P)"
 export PWD
 
+# Wings would start a server again when its container disappears.
+docker compose stop wings
+
 servers="$(docker ps -aq --filter network=pelican-provisioner-dev-servers)"
 
 if [ -n "$servers" ]; then
   echo "Removing server containers..."
   # shellcheck disable=SC2086
-  docker rm -f $servers
+  docker rm -fv $servers
 fi
 
 docker compose down -v --remove-orphans
