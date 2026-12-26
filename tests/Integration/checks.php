@@ -316,7 +316,18 @@ clear_rate_limits();
 
 as_user('alice');
 config()->set('pelican-provisioner.can_users_update_servers', 'false');
-check('switching resizing off closes the page', ServerResourcePage::canAccess(), false);
+config()->set('pelican-provisioner.can_users_delete_servers', 'false');
+check('switching resizing and deleting off closes the page', ServerResourcePage::canAccess(), false);
+config()->set('pelican-provisioner.can_users_delete_servers', 'true');
+Filament::setCurrentPanel(Filament::getPanel('server'));
+$page = Livewire::actingAs($alice)->test(ServerResourcePage::class);
+check('with only resizing off it keeps the delete button', [
+    ServerResourcePage::canAccess(),
+    $page->instance()->getAction('delete_server')?->isVisible(),
+    $page->instance()->getAction('save')?->isVisible(),
+    str_contains($page->html(), 'data.memory'),
+], [true, true, false, false]);
+Filament::setCurrentPanel(Filament::getPanel('app'));
 check('switching resizing off stops the service', outcome(fn () => resize($server, 30, 64, 64)), 'http 403');
 config()->set('pelican-provisioner.can_users_update_servers', 'true');
 config()->set('pelican-provisioner.can_users_delete_servers', 'false');
@@ -363,6 +374,55 @@ check('the page is closed', ServerResourcePage::canAccess(), false);
 check('the service refuses a resize', outcome(fn () => resize($server, 20, 64, 64)), 'http 403');
 check('the service refuses a delete', outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'http 403');
 check('the server is still there', Server::query()->whereKey($server->id)->exists(), true);
+
+section('A failed install');
+
+foreach ([ServerState::InstallFailed, ServerState::ReinstallFailed] as $state) {
+    reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+    $server = create_server('fi', $allowedEgg);
+    $openAs = function (string $username) use ($server): bool {
+        as_user($username);
+        Filament::setTenant(Server::query()->findOrFail($server->id));
+
+        return ServerResourcePage::canAccess();
+    };
+    $removeAs = function (string $username) use ($server): string {
+        as_user($username);
+
+        return outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id)));
+    };
+    Filament::setCurrentPanel(Filament::getPanel('server'));
+
+    check("$state->value: a server that is still installing stays closed", [$openAs('alice'), $removeAs('alice')], [false, 'http 403']);
+
+    Server::query()->whereKey($server->id)->update(['status' => $state->value]);
+    check('someone else cannot open or delete it', [$openAs('bob'), $removeAs('bob')], [false, 'http 403']);
+
+    config()->set('pelican-provisioner.can_users_delete_servers', 'false');
+    check('it stays closed while deleting is switched off', [$openAs('alice'), $removeAs('alice')], [false, 'http 403']);
+    config()->set('pelican-provisioner.can_users_delete_servers', 'true');
+
+    config()->set('pelican-provisioner.can_users_update_servers', 'false');
+    check('the owner reaches the delete button even with resizing switched off', $openAs('alice'), true);
+    config()->set('pelican-provisioner.can_users_update_servers', 'true');
+
+    Node::query()->whereKey($server->node_id)->update(['maintenance_mode' => true]);
+    check('a node under maintenance still blocks it', [$openAs('alice'), $removeAs('alice')], [false, 'http 403']);
+    Node::query()->whereKey($server->node_id)->update(['maintenance_mode' => false]);
+
+    check('the owner cannot resize it', [$openAs('alice'), outcome(fn () => resize($server, 20, 64, 64))], [true, 'http 403']);
+
+    $page = Livewire::actingAs(as_user('alice'))->test(ServerResourcePage::class);
+    check('the page offers the delete button and no resize form', [
+        $page->instance()->getAction('delete_server')?->isVisible(),
+        $page->instance()->getAction('save')?->isVisible(),
+        str_contains($page->html(), 'data.memory'),
+    ], [true, false, false]);
+    check('and only a failed reinstall warns about files that may still exist', str_contains($page->html(), 'Its files may still exist'), $state === ServerState::ReinstallFailed);
+    $page->call('mountAction', 'delete_server')->call('callMountedAction');
+    check('the owner deletes it from the page', Server::query()->whereKey($server->id)->exists(), false);
+    check('and gets the quota and the port back', [app(UsageQuery::class)->fresh($alice->id)->servers, Allocation::query()->whereNotNull('server_id')->count()], [0, 0]);
+}
 
 section('When the node answers with an error');
 
@@ -665,7 +725,7 @@ section('Resize form, used normally');
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $server = mark_installed(create_server('rz', $allowedEgg));
-$openResizeForm = function () use ($server, $alice) {
+$openResizeForm = function () use (&$server, $alice) {
     as_user('alice');
     Filament::setCurrentPanel(Filament::getPanel('server'));
     Filament::setTenant(Server::query()->findOrFail($server->id));
@@ -983,6 +1043,34 @@ $limitsBefore = $history('user:provisioner.quota');
 $aliceQuota->forceFill(['server_limit' => 0])->save();
 $aliceQuota->forceFill(['server_limit' => null])->save();
 check('a server limit of 0 instead of none, or back, writes no entry', $history('user:provisioner.quota') - $limitsBefore, 0);
+
+section('Delete dialog');
+
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+$server = mark_installed(create_server('dd', $allowedEgg));
+// Confirming the dialog sends both calls in one request, because the dialog is inside the form.
+$confirmDelete = fn (): string => outcome(fn () => $openResizeForm()->set('data.memory', 128)->call('mountAction', 'delete_server')->update(calls: [
+    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+    ['method' => 'save', 'params' => [], 'path' => ''],
+]));
+node_answers(500);
+check('a refused delete does not save the form', [$confirmDelete(), Server::query()->findOrFail($server->id)->memory], ['allowed', 64]);
+node_answers(204);
+$page = $openResizeForm()->set('data.memory', 128)->call('mountAction', 'delete_server');
+config()->set('pelican-provisioner.can_users_delete_servers', 'false');
+$page->update(calls: [
+    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+    ['method' => 'save', 'params' => [], 'path' => ''],
+]);
+check('nor does a delete that was switched off while the dialog was open', Server::query()->findOrFail($server->id)->memory, 64);
+config()->set('pelican-provisioner.can_users_delete_servers', 'true');
+$listUrl = ListServers::getUrl(panel: 'app');
+$page = $openResizeForm()->call('mountAction', 'delete_server')->update(calls: [
+    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+    ['method' => 'save', 'params' => [], 'path' => ''],
+]);
+check('a confirmed delete returns to the server list', [$page->effects['redirect'] ?? null, Server::query()->whereKey($server->id)->exists()], [$listUrl, false]);
+
 reset_state();
 ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => null, 'allowed_egg_ids' => null]);
 

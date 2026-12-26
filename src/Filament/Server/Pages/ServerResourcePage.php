@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PelicanProvisioner\Filament\Server\Pages;
 
+use App\Enums\ServerState;
 use App\Filament\App\Resources\Servers\Pages\ListServers;
 use App\Filament\Server\Pages\ServerFormPage;
 use App\Models\Server;
@@ -29,12 +30,17 @@ use PelicanProvisioner\Services\UsageQuery;
 
 /**
  * Only the owner can open this page. A Wings HTTP error after the row is saved is shown as a warning, because a missing server on the node used to become an unhandled 500. The form is filled with the three fields it edits, because the parent would send the whole server row to the browser.
+ *
+ * This page holds the only delete button owners have. If they may delete, it opens without the resize form when resizing is switched off, and after a failed install, which closes the panel's own server pages.
  */
 class ServerResourcePage extends ServerFormPage
 {
     protected static string|\BackedEnum|null $navigationIcon = 'tabler-adjustments';
 
     protected static ?int $navigationSort = 20;
+
+    // Not public, so it is gone with the request and the browser cannot set it.
+    private bool $dialogConfirmed = false;
 
     public static function getNavigationLabel(): string
     {
@@ -55,7 +61,10 @@ class ServerResourcePage extends ServerFormPage
             return false;
         }
 
-        if (!app(SettingsRepository::class)->current()->usersCanUpdate) {
+        $settings = app(SettingsRepository::class)->current();
+        $failedInstall = $server->isFailedInstall();
+
+        if (!$settings->usersCanDelete && ($failedInstall || !$settings->usersCanUpdate)) {
             return false;
         }
 
@@ -63,12 +72,26 @@ class ServerResourcePage extends ServerFormPage
             return false;
         }
 
+        if ($failedInstall) {
+            return ServerProvisioner::canBeDeleted($server);
+        }
+
         return parent::canAccess();
+    }
+
+    public function getSubheading(): ?string
+    {
+        return match ($this->getRecord()->status) {
+            ServerState::InstallFailed => trans('pelican-provisioner::strings.install_failed_help'),
+            ServerState::ReinstallFailed => trans('pelican-provisioner::strings.reinstall_failed_help'),
+            default => null,
+        };
     }
 
     public function form(Schema $schema): Schema
     {
         return parent::form($schema)
+            ->hidden(fn (): bool => !$this->canResize())
             ->columns([
                 'default' => 1,
                 'lg' => 3,
@@ -104,6 +127,7 @@ class ServerResourcePage extends ServerFormPage
             Action::make('save')
                 ->label(trans('filament-panels::resources/pages/edit-record.form.actions.save.label'))
                 ->action('save')
+                ->hidden(fn (): bool => !$this->canResize())
                 ->keyBindings(['mod+s'])
                 ->icon('tabler-device-floppy'),
             Action::make('delete_server')
@@ -159,8 +183,21 @@ class ServerResourcePage extends ServerFormPage
         ];
     }
 
+    /** Filament calls this when a dialog is confirmed, even if its action is not available any more and does not run. */
+    public function callMountedAction(array $arguments = []): mixed
+    {
+        $this->dialogConfirmed = true;
+
+        return parent::callMountedAction($arguments);
+    }
+
     public function save(): void
     {
+        // The delete dialog is inside the element that submits this form, so confirming it also calls save() in the same request. That answered a finished delete with a 404, and saved the typed values after a refused one.
+        if ($this->dialogConfirmed) {
+            return;
+        }
+
         $data = $this->form->getState();
 
         try {
@@ -195,6 +232,11 @@ class ServerResourcePage extends ServerFormPage
 
         $url = self::getUrl();
         $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+    }
+
+    private function canResize(): bool
+    {
+        return app(SettingsRepository::class)->current()->usersCanUpdate && !$this->getRecord()->isFailedInstall();
     }
 
     private function resourceField(string $name, string $suffix): TextInput
