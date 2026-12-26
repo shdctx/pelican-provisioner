@@ -38,6 +38,7 @@ use Illuminate\Cache\ArrayLock;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Factory as HttpFactory;
@@ -49,6 +50,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -955,6 +957,28 @@ reset_state(['allowed_eggs' => $usableEggs]);
 Http::fake(fn (HttpRequest $request) => Http::response('', $request->method() === 'POST' ? 500 : 204, ['User-Agent' => 'Pelican Wings/v1.0.0 (id:'.file_get_contents('/tmp/wings-token-id').')']));
 $refuse = $releasePorts;
 check('nor does it when the log cannot be written either', [with_unwritable_log(fn (): string => outcome(fn () => create_server('new', $allowedEgg))), $leftBehind()], ['unknown_server_creation_error', [0, [], 0]]);
+Http::swap(new HttpFactory(app('events')));
+
+// SQLite can also refuse the commit, when another process reads for too long. Laravel then leaves the transaction open.
+$refusedCommits = 0;
+Event::listen(TransactionCommitting::class, function () use (&$refusedCommits): void {
+    if ($refusedCommits > 0) {
+        $refusedCommits--;
+
+        throw new PDOException('SQLSTATE[HY000]: General error: 5 database is locked');
+    }
+});
+$savedServers = fn (): array => [$refusedCommits, DB::connection()->getPdo()->inTransaction(), $leftBehind()];
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+$server = mark_installed(create_server('commit', $allowedEgg));
+$refusedCommits = 1;
+check('a delete whose commit is refused is saved with the next attempt', [outcome(fn () => provisioner()->delete($server)), $savedServers()], ['allowed', [0, false, [0, [], 0]]]);
+Http::fake(function (HttpRequest $request) use (&$refusedCommits) {
+    $refusedCommits = $request->method() === 'POST' ? 1 : $refusedCommits;
+
+    return Http::response('', $request->method() === 'POST' ? 500 : 204, ['User-Agent' => 'Pelican Wings/v1.0.0 (id:'.file_get_contents('/tmp/wings-token-id').')']);
+});
+check('and so is the cleanup of a create that the node refused', [outcome(fn () => create_server('commit', $allowedEgg)), $savedServers()], ['unknown_server_creation_error', [0, false, [0, [], 0]]]);
 Http::swap(new HttpFactory(app('events')));
 
 // The database host does not exist, so only the panel's own row is removed.

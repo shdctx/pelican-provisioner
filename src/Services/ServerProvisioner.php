@@ -490,6 +490,11 @@ final class ServerProvisioner
     private function deleteServer(int $serverId, bool $force): void
     {
         retry(5, function (int $attempt) use ($serverId, $force): void {
+            // When SQLite refuses a commit, Laravel leaves the transaction open. The server would look deleted in there, although nothing is saved.
+            if (DB::transactionLevel() === 0 && DB::getPdo()->inTransaction()) {
+                DB::getPdo()->rollBack();
+            }
+
             if ($attempt > 1) {
                 Server::query()->whereKey($serverId)->touch();
             }
