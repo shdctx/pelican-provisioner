@@ -266,11 +266,11 @@ $chosenNodeError = fn (int $node, ?int $memory, bool $maintenance = false): ?str
     ->call('save')
     ->errors()->toArray()['data.node_id'][0] ?? null;
 check('the form says when the chosen node has no room for a larger size', $chosenNodeError($publicNode, 50000), 'This node has no room for that size. Choose a smaller value or another node, or ask an administrator.');
-check('but does not blame the room when a size is missing, the node went into maintenance or was never offered', [
-    $chosenNodeError($publicNode, null),
+check('and asks for the sizes when one is missing', $chosenNodeError($publicNode, null), 'Enter CPU, memory, and disk first.');
+check('but does not blame the room when the node went into maintenance or was never offered', [
     $chosenNodeError($publicNode, 64, maintenance: true),
     $chosenNodeError($untaggedNode, 64),
-], array_fill(0, 3, 'The selected node is invalid.'));
+], array_fill(0, 2, 'The selected node is invalid.'));
 Node::query()->whereKey($publicNode)->update(['maintenance_mode' => false]);
 $access(['node_mode' => null, 'allowed_node_ids' => null, 'egg_mode' => null, 'allowed_egg_ids' => null, 'allow_all_eggs' => false]);
 
