@@ -193,6 +193,14 @@ Node::query()->whereKey($untaggedNode)->update(['maintenance_mode' => true]);
 check('a chosen node in maintenance is refused and not offered', [$createOn('nm1', $allowedEgg, $untaggedNode), $offered()], ['node_not_allowed', []]);
 Node::query()->whereKey($untaggedNode)->update(['maintenance_mode' => false]);
 check('and offered again afterwards', $offered(), [$untaggedNode]);
+$page = Livewire::actingAs($alice)->test(CreateServerPage::class);
+$asksForSizes = fn (): bool => str_contains($page->html(), 'Enter CPU, memory, and disk first.');
+$asked = [$asksForSizes()];
+foreach (['cpu' => 10, 'memory' => 64, 'disk' => 64] as $field => $size) {
+    $page->set("data.$field", $size);
+    $asked[] = $asksForSizes();
+}
+check('the node field asks for the sizes until all three are filled in', $asked, [true, true, true, false]);
 $page = Livewire::actingAs($alice)->test(CreateServerPage::class)
     ->set('data.name', 'form-node')
     ->set('data.egg_id', $allowedEgg)

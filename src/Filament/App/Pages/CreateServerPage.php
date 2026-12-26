@@ -176,6 +176,10 @@ class CreateServerPage extends Page
                                         ? trans('pelican-provisioner::strings.notifications.no_viable_node_found')
                                         : null,
                                 ])
+                                // The list keeps the text for no options it was first drawn with, so it cannot give the reason itself.
+                                ->helperText(fn (Get $get): ?string => $this->requestedAmounts($get('cpu'), $get('memory'), $get('disk')) === null
+                                    ? trans('pelican-provisioner::strings.node_needs_sizes')
+                                    : null)
                                 ->searchable()
                                 ->columnSpanFull(),
                         ]),

@@ -17,6 +17,7 @@ return [
     'name' => 'Server name',
     'egg' => 'Egg',
     'node' => 'Node',
+    'node_needs_sizes' => 'Enter CPU, memory, and disk first.',
     'egg_description' => 'About this egg',
     'no_eggs' => 'No eggs are available. Ask an administrator to allow at least one.',
     'select_egg' => 'Select an egg',
