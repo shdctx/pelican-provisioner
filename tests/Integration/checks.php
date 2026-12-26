@@ -671,6 +671,7 @@ sort($fields);
 check('the browser receives only the three fields', $fields, ['cpu', 'disk', 'memory']);
 $page->set('data.memory', 128)->call('save');
 check('a size inside the quota saves', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->memory], [[], 128]);
+check('and says that a restart is rarely needed', notified(fn () => $openResizeForm()->call('save')), ['The new limits usually apply right away. Restart the server if its programs still use the old ones.']);
 node_answers(500);
 check('a size the node refuses is not blamed on a silent node', notified(fn () => $openResizeForm()->set('data.memory', 130)->call('save')), ['The panel saved the new limits, but the node did not accept the change. Restart the server later to apply them. If that does not help, ask an administrator.']);
 node_answers(204);

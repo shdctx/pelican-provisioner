@@ -48,7 +48,7 @@ return [
         'server_resources_updated' => 'Resource limits updated',
         'server_resources_not_updated' => 'Resource limits not updated',
         'node_full' => 'This node has no room for that size. Choose a smaller value or ask an administrator.',
-        'might_need_restart' => 'Restart the server to apply the new limits.',
+        'might_need_restart' => 'The new limits usually apply right away. Restart the server if its programs still use the old ones.',
         'manual_restart_needed' => 'The panel saved the new limits, but the node did not accept the change. Restart the server later to apply them. If that does not help, ask an administrator.',
         'server_deleted' => 'Server deleted',
         'server_deleted_success' => 'The server was deleted.',
