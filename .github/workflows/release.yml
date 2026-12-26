@@ -62,7 +62,7 @@ jobs:
             # Fetches the branch back to the tagged commit, or its whole history if it does not contain that commit.
             git fetch --no-tags origin "$branch"
             if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
-              echo "::error::$branch already exists but does not contain $(git rev-parse --short HEAD), the commit $TAG points to. Delete $branch and rerun this workflow, or move the tag to a commit on that branch."
+              echo "::error::$branch already exists but does not contain $(git rev-parse --short HEAD), the commit $TAG points to. Delete $branch, and the draft release for $TAG if there is one, then rerun this workflow, or move the tag to a commit on that branch."
               exit 1
             fi
             # If the tag moved back, the branch contains the tagged commit but also the commits that were taken out.
@@ -71,7 +71,7 @@ jobs:
             if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ] \
               && [ "$(git log -1 --format='%ce %s' FETCH_HEAD)" = "$email ci(release): set version to $VERSION" ] \
               && [ "$(git rev-parse FETCH_HEAD^)" != "$(git rev-parse HEAD)" ]; then
-              echo "::error::$branch was built from another commit than $(git rev-parse --short HEAD), the commit $TAG points to. Delete $branch and rerun this workflow."
+              echo "::error::$branch was built from another commit than $(git rev-parse --short HEAD), the commit $TAG points to. Delete $branch, and the draft release for $TAG if there is one, then rerun this workflow."
               exit 1
             fi
             git switch -c "$branch" FETCH_HEAD
