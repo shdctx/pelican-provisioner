@@ -663,10 +663,11 @@ check('and so do entries that version 0.5.0 stored with dashes', $labels(), [
     '<b>admin</b> removed the quota override. It was 100% CPU, 1024 memory, unlimited disk, server limit 1. The account has no quota now.',
 ]);
 $bansBefore = User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_ban')->count();
+$unbansBefore = User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_unban')->count();
 $ban = QuotaBan::query()->create(['user_id' => $bob->id]);
 check('the owner sees the ban', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_ban')->count(), $bansBefore + 1);
 $ban->delete();
-check('and the unban', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_unban')->count(), 1);
+check('and the unban', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_unban')->count(), $unbansBefore + 1);
 $read = function (string $event, string $property): array {
     $entry = ActivityLog::query()->where('event', $event)->latest('id')->firstOrFail();
 
