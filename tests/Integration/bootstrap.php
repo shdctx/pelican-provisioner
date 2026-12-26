@@ -19,6 +19,15 @@ require '/var/www/html/vendor/autoload.php';
 $app = require '/var/www/html/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
+// Laravel's handler prints an uncaught exception, and PHP then exits with 0. The suite would go on and could pass with the remaining checks skipped.
+$printException = set_exception_handler(static function (Throwable $exception) use (&$printException): never {
+    try {
+        $printException($exception);
+    } finally {
+        exit(1);
+    }
+});
+
 $GLOBALS['failed'] = 0;
 $GLOBALS['passed'] = 0;
 $GLOBALS['defaultSettings'] = config('pelican-provisioner');

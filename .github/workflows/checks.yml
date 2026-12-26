@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: 🐘 Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: "8.5"
           coverage: none
@@ -38,8 +38,13 @@ jobs:
         run: composer check
 
   integration:
-    name: 🐳 Integration
+    name: 🐳 Integration (panel ${{ matrix.panel }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest release that plugin.json allows, and the stable ones.
+        panel: [v1.0.0-rc.2, v1.0.0, v1.0.1]
     steps:
       - name: ⬇️ Checkout Code
         uses: actions/checkout@v7.0.1
@@ -47,7 +52,7 @@ jobs:
           persist-credentials: false
 
       - name: 🐘 Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: "8.5"
           coverage: none
@@ -57,3 +62,5 @@ jobs:
 
       - name: 🧪 Run Integration Suite
         run: sh tests/Integration/run.sh
+        env:
+          PANEL_IMAGE: ghcr.io/pelican/panel:${{ matrix.panel }}

@@ -651,7 +651,7 @@ final class ServerProvisioner
             throw new ProvisioningException(ProvisioningFailure::RateLimited);
         }
 
-        RateLimiter::hit($key, self::DECAY_SECONDS);
+        RateLimiter::increment($key, self::DECAY_SECONDS);
     }
 
     /**
