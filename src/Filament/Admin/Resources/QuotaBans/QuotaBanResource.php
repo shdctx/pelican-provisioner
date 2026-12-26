@@ -149,6 +149,7 @@ class QuotaBanResource extends Resource
                             },
                         ])
                         ->unique(table: 'provisioner_quota_bans', column: 'user_id')
+                        ->validationMessages(['unique' => trans('pelican-provisioner::strings.admin.already_banned')])
                         ->columnSpanFull(),
                 ]),
         ]);

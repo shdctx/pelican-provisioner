@@ -176,6 +176,7 @@ class ResourceQuotaResource extends Resource
                                 },
                             ])
                             ->unique(table: 'provisioner_quotas', column: 'user_id')
+                            ->validationMessages(['unique' => trans('pelican-provisioner::strings.admin.already_has_override')])
                             ->dehydrated(fn (?ResourceQuota $record): bool => $record === null)
                             ->disabled(fn (?ResourceQuota $record): bool => $record !== null)
                             ->columnSpanFull(),

@@ -722,6 +722,13 @@ check('two administrators can ban the same user at the same moment', [
     $raced,
     QuotaBan::query()->where('user_id', $bob->id)->count(),
 ], ['allowed', true, 1]);
+$userErrors = fn (string $page, User $user): array => Livewire::actingAs(as_user('admin'))->test($page)
+    ->call('mountAction', 'create', [], ['table' => true])
+    ->set('mountedActions.0.data.user_id', $user->id)
+    ->call('callMountedAction')
+    ->errors()->get('mountedActions.0.data.user_id');
+check('a second override for a user is refused in plain words', $userErrors(ManageResourceQuotas::class, $alice), ['This user already has an override.']);
+check('and so is a second ban', $userErrors(ManageQuotaBans::class, $bob), ['This user is already banned.']);
 ActivityLog::query()->where('id', '>', $lastEntry)->delete();
 reset_state();
 Filament::setCurrentPanel(Filament::getPanel('app'));
