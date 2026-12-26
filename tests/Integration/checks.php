@@ -1797,6 +1797,7 @@ check('and so do entries that version 0.5.0 stored with dashes', $labels(), [
     '<b>admin</b> gave this account a quota of 100% CPU, 1024 memory, unlimited disk, server limit 1. It had no quota before.',
     '<b>admin</b> removed the quota override. It was 100% CPU, 1024 memory, unlimited disk, server limit 1. The account has no quota now.',
 ]);
+check('reading an older entry does not mark it as changed', ActivityLog::query()->whereIn('event', ['user:provisioner.quota', 'user:provisioner.quota_removed'])->latest('id')->limit(2)->get()->map(fn (ActivityLog $entry): array => [$entry->event, $entry->isDirty()])->all(), [['user:provisioner.quota_cleared', false], ['user:provisioner.quota_added', false]]);
 $bansBefore = User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_ban')->count();
 $unbansBefore = User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_unban')->count();
 $ban = QuotaBan::query()->create(['user_id' => $bob->id]);
