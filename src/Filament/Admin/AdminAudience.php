@@ -9,17 +9,28 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * The users a normal admin may assign a quota or a ban to. Root administrators are excluded unless the actor is a root administrator, matching the rest of the panel.
+ * The users a normal admin may assign a quota or a ban to. Users the panel protects from the actor are left out, such as root administrators.
  */
 final class AdminAudience
 {
     public static function selectableUsers(Builder $query): Builder
     {
-        if (user()?->isRootAdmin()) {
+        $actor = user();
+
+        if ($actor?->isRootAdmin()) {
             return $query;
         }
 
-        return $query->whereDoesntHave('roles', fn (Builder $roles): Builder => $roles->where('name', Role::ROOT_ADMIN));
+        $query->whereDoesntHave('roles', fn (Builder $roles): Builder => $roles->where('name', Role::ROOT_ADMIN));
+
+        // Since 1.0.1 the panel also protects users whose roles hold a permission the actor lacks. Node limits depend on all roles of a user together, so accepts() checks those.
+        if ($actor instanceof User && method_exists($actor, 'holdsPermissionsOf')) {
+            $stronger = Role::query()->get()->reject(fn (Role $role): bool => $actor->holdsPermissionsOf(collect([$role])))->modelKeys();
+
+            $query->whereDoesntHave('roles', fn (Builder $roles): Builder => $roles->whereKey($stronger));
+        }
+
+        return $query;
     }
 
     public static function canSeeEmails(): bool
@@ -42,15 +53,16 @@ final class AdminAudience
             return;
         }
 
-        $like = addcslashes($search, '\\%_').'%';
+        // The panel stores both columns in lower case, and only MySQL and PostgreSQL have an escape character by default.
+        $like = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
         $withEmail = self::canSeeEmails();
 
         $query->whereHas('user', function (Builder $user) use ($like, $withEmail): void {
             $user->where(function (Builder $nested) use ($like, $withEmail): void {
-                $nested->where('username', 'like', $like);
+                $nested->whereRaw("username like ? escape '!'", [$like]);
 
                 if ($withEmail) {
-                    $nested->orWhere('email', 'like', $like);
+                    $nested->orWhereRaw("email like ? escape '!'", [$like]);
                 }
             });
         });

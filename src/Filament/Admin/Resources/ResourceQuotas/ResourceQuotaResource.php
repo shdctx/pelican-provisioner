@@ -177,6 +177,7 @@ class ResourceQuotaResource extends Resource
                                 },
                             ])
                             ->unique(table: 'provisioner_quotas', column: 'user_id')
+                            ->validationMessages(['unique' => trans('pelican-provisioner::strings.admin.already_has_override')])
                             ->dehydrated(fn (?ResourceQuota $record): bool => $record === null)
                             ->disabled(fn (?ResourceQuota $record): bool => $record !== null)
                             ->columnSpanFull(),
@@ -189,8 +190,9 @@ class ResourceQuotaResource extends Resource
                             ->integer()
                             ->required()
                             ->minValue(0)
-                            ->maxValue(ResourceAmounts::ABSOLUTE_MAX)
-                            ->rules([self::amountRule()]),
+                            ->maxValue(self::amountMaximum('server_limit'))
+                            ->rules([self::amountRule()])
+                            ->formatStateUsing(self::serverLimitState()),
                         ...self::allowlistFields(),
                         TextEntry::make('current_usage')
                             ->label(trans('pelican-provisioner::strings.admin.usage_heading'))
@@ -284,6 +286,7 @@ class ResourceQuotaResource extends Resource
                 ->preload(false)
                 ->visible(fn (Get $get): bool => self::showsSelection($get('egg_mode'), (bool) $get('allow_all_eggs')))
                 ->rules([self::idListRule()])
+                ->formatStateUsing(fn (mixed $state): array => self::existingIds(Egg::query(), $state))
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): ?array => self::selectionForStorage($state, $get('egg_mode'), (bool) $get('allow_all_eggs')))
                 ->columnSpanFull(),
             Toggle::make('allow_all_eggs')
@@ -317,6 +320,7 @@ class ResourceQuotaResource extends Resource
                 ->preload(false)
                 ->visible(fn (Get $get): bool => AccessMode::parse($get('node_mode')) !== null)
                 ->rules([self::idListRule()])
+                ->formatStateUsing(fn (mixed $state): array => self::existingIds(Node::query(), $state))
                 ->dehydrateStateUsing(fn (mixed $state, Get $get): ?array => self::selectionForStorage($state, $get('node_mode'), false))
                 ->columnSpanFull(),
         ];
@@ -356,6 +360,24 @@ class ResourceQuotaResource extends Resource
         return QuotaAllowlist::ids($state);
     }
 
+    /**
+     * One id that is no longer an option would make the form refuse the whole selection. Pass a query for every row, not only the offered ones, so an id this administrator cannot see is kept.
+     *
+     * @return list<int>
+     */
+    private static function existingIds(Builder $query, mixed $ids): array
+    {
+        $ids = QuotaAllowlist::ids($ids);
+
+        return array_values(array_intersect($ids, $query->whereIn('id', $ids)->pluck('id')->all()));
+    }
+
+    /** An amount saved before ABSOLUTE_MAX was lowered may stay, or nothing else on that quota could be edited. */
+    public static function amountMaximum(string $name): Closure
+    {
+        return fn (?ResourceQuota $record): int => max(ResourceAmounts::ABSOLUTE_MAX, (int) $record?->getAttribute($name));
+    }
+
     public static function amountRule(): Closure
     {
         // Filament evaluates a rule closure while building validation. The inner closure is the Laravel rule, which receives $attribute itself.
@@ -363,9 +385,15 @@ class ResourceQuotaResource extends Resource
             try {
                 QuotaLimits::parse($value);
             } catch (InvalidResourceAmountException) {
-                $fail(trans('pelican-provisioner::strings.admin.invalid_quota'));
+                $fail(trans('pelican-provisioner::strings.admin.invalid_quota', ['max' => ResourceAmounts::ABSOLUTE_MAX]));
             }
         };
+    }
+
+    /** A copied quota can have no server limit at all. That means the same as 0, but the required field would refuse it. */
+    public static function serverLimitState(): Closure
+    {
+        return fn (mixed $state, string $operation): mixed => $operation === 'create' ? $state : $state ?? 0;
     }
 
     private static function modeRule(): Closure
@@ -436,7 +464,7 @@ class ResourceQuotaResource extends Resource
             ->required()
             ->integer()
             ->minValue(0)
-            ->maxValue(ResourceAmounts::ABSOLUTE_MAX)
+            ->maxValue(self::amountMaximum($name))
             ->rules([self::amountRule()])
             ->suffix($suffix);
     }

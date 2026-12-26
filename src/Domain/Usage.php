@@ -67,8 +67,8 @@ final readonly class Usage
 
     private static function add(int $left, int $right): int
     {
-        if ($right < 0 || $left < 0 || $left > ResourceAmounts::ABSOLUTE_MAX || $right > ResourceAmounts::ABSOLUTE_MAX - $left) {
-            return ResourceAmounts::ABSOLUTE_MAX + 1;
+        if ($right < 0 || $left < 0 || $left > ResourceAmounts::STORED_MAX || $right > ResourceAmounts::STORED_MAX - $left) {
+            return ResourceAmounts::STORED_MAX + 1;
         }
 
         return $left + $right;

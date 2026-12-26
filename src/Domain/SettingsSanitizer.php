@@ -11,6 +11,9 @@ final class SettingsSanitizer
 {
     public const int LIST_LIMIT = 100;
 
+    /** Above any real panel. The list still fits into one environment variable, which Linux caps at 128 KiB when the panel starts a process. */
+    public const int EGG_LIMIT = 10_000;
+
     public const int TAG_LENGTH = 100;
 
     public const int PORT_MIN = 1;
@@ -33,12 +36,14 @@ final class SettingsSanitizer
         $backup = $this->natural($input['backup_limit'] ?? null);
         $subdomain = $includeSubdomain
             ? $this->natural($input['subdomain_limit'] ?? null)
-            : $this->natural($stored['subdomain_limit'] ?? '0');
+            : $this->natural($stored['subdomain_limit'] ?? null) ?? 0;
         $update = $this->bool($input['can_users_update_servers'] ?? null);
         $delete = $this->bool($input['can_users_delete_servers'] ?? null);
         $allowAll = $this->bool($input['allow_all_eggs'] ?? null);
         $tags = $this->tags($input['deployment_tags'] ?? []);
         $ports = $this->ports($input['deployment_ports'] ?? []);
+        $tagsError = $this->listError('deployment_tags', $input['deployment_tags'] ?? [], $stored);
+        $portsError = $this->listError('deployment_ports', $input['deployment_ports'] ?? [], $stored);
         $eggs = $this->eggs($input['allowed_eggs'] ?? []);
         $defaultQuota = $this->defaultQuota($input);
 
@@ -70,16 +75,12 @@ final class SettingsSanitizer
             $errors['allow_all_eggs'] = 'invalid';
         }
 
-        if ($tags === null) {
-            $errors['deployment_tags'] = 'invalid';
-        } elseif ($tags === [] && $this->tags($stored['deployment_tags'] ?? '') === null) {
-            $errors['deployment_tags'] = 'repair';
+        if ($tagsError !== null) {
+            $errors['deployment_tags'] = $tagsError;
         }
 
-        if ($ports === null) {
-            $errors['deployment_ports'] = 'invalid';
-        } elseif ($ports === [] && $this->ports($stored['deployment_ports'] ?? '') === null) {
-            $errors['deployment_ports'] = 'repair';
+        if ($portsError !== null) {
+            $errors['deployment_ports'] = $portsError;
         }
 
         if ($eggs === null) {
@@ -123,6 +124,25 @@ final class SettingsSanitizer
             'PROVISIONER_GRANT_DISK' => $defaultQuota instanceof Quota ? (string) $defaultQuota->disk : '',
             'PROVISIONER_GRANT_SERVER_LIMIT' => $defaultQuota instanceof Quota && is_int($defaultQuota->serverLimit) ? (string) $defaultQuota->serverLimit : '',
         ];
+    }
+
+    /**
+     * Why a submitted tag or port list is refused, or null when it can be saved. An empty list allows everything, so it must not replace a stored list that cannot be read. The word null in the environment file arrives here as null, so a stored null is unreadable too.
+     *
+     * @param  'deployment_tags'|'deployment_ports'  $key
+     * @param  array<string, mixed>  $stored
+     * @return 'invalid'|'repair'|null
+     */
+    public function listError(string $key, mixed $submitted, array $stored): ?string
+    {
+        $read = $key === 'deployment_tags' ? $this->tags(...) : $this->ports(...);
+        $items = $read($submitted);
+
+        if ($items === null) {
+            return 'invalid';
+        }
+
+        return $items === [] && array_key_exists($key, $stored) && $read($stored[$key]) === null ? 'repair' : null;
     }
 
     /** @param array<string, mixed> $config */
@@ -190,10 +210,11 @@ final class SettingsSanitizer
         return $items ?? [];
     }
 
+    /** A limit saved before ABSOLUTE_MAX was lowered is read as the largest one that fits, so it does not turn creation off. */
     public function natural(mixed $value): ?int
     {
         if (is_int($value)) {
-            return $value >= 0 && $value <= ResourceAmounts::ABSOLUTE_MAX ? $value : null;
+            return $value >= 0 && $value <= ResourceAmounts::STORED_MAX ? min($value, ResourceAmounts::ABSOLUTE_MAX) : null;
         }
 
         if (!is_string($value)) {
@@ -208,11 +229,11 @@ final class SettingsSanitizer
 
         $int = (int) $value;
 
-        if ((string) $int !== $value || $int > ResourceAmounts::ABSOLUTE_MAX) {
+        if ((string) $int !== $value || $int > ResourceAmounts::STORED_MAX) {
             return null;
         }
 
-        return $int;
+        return min($int, ResourceAmounts::ABSOLUTE_MAX);
     }
 
     public function bool(mixed $value): ?bool
@@ -238,6 +259,7 @@ final class SettingsSanitizer
 
     /**
      * A tag is written to the environment file inside double quotes, where ${NAME} is expanded on load. Allowing $ would let the settings form show other values from that file.
+     * Laravel's env helper also converts a value that is only one of the words below or is wrapped in single quotes. "empty" would come back as no tag, which opens every public node. It looks at the whole list, so a word is fine next to another tag.
      *
      * @return list<string>|null
      */
@@ -250,9 +272,13 @@ final class SettingsSanitizer
         }
 
         foreach ($items as $tag) {
-            if (strlen($tag) > self::TAG_LENGTH || preg_match('/[\x00-\x1F,\x7F"\\\\$]/', $tag) === 1) {
+            if (mb_strlen($tag) > self::TAG_LENGTH || preg_match('/[\x00-\x1F,\x7F"\\\\$]/', $tag) === 1) {
                 return null;
             }
+        }
+
+        if (preg_match('/^(true|false|empty|null|\((true|false|empty|null)\)|\'.*\')$/i', implode(',', $items)) === 1) {
+            return null;
         }
 
         return $items;
@@ -279,7 +305,7 @@ final class SettingsSanitizer
     /** @return list<int>|null */
     public function eggs(mixed $value): ?array
     {
-        $items = $this->items($value);
+        $items = $this->items($value, self::EGG_LIMIT);
 
         if ($items === null) {
             return null;
@@ -323,7 +349,7 @@ final class SettingsSanitizer
     }
 
     /** @return list<string>|null */
-    private function items(mixed $value): ?array
+    private function items(mixed $value, int $limit = self::LIST_LIMIT): ?array
     {
         if (is_string($value)) {
             if (strpbrk($value, "\r\n\0") !== false) {
@@ -333,7 +359,7 @@ final class SettingsSanitizer
             $value = $value === '' ? [] : explode(',', $value);
         }
 
-        if (!is_array($value) || count($value) > self::LIST_LIMIT) {
+        if (!is_array($value) || count($value) > $limit) {
             return null;
         }
 

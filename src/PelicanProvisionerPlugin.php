@@ -18,10 +18,11 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Support\Env;
 use PelicanProvisioner\Domain\DefaultQuota;
 use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\InvalidSettingsException;
+use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Domain\SettingsSanitizer;
 use Throwable;
 
@@ -82,11 +83,13 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             'deployment_tags' => $sanitizer->displayList($config['deployment_tags'] ?? ''),
             'deployment_ports' => $sanitizer->displayList($config['deployment_ports'] ?? ''),
             'allow_all_eggs' => $settings->allowAllEggs,
-            'allowed_eggs' => $settings->allowedEggIds,
-            'default_cpu' => $settings->defaultQuota?->cpu,
-            'default_memory' => $settings->defaultQuota?->memory,
-            'default_disk' => $settings->defaultQuota?->disk,
-            'default_server_limit' => $settings->defaultQuota?->serverLimit,
+            // One id that is no longer an option would make the form refuse the whole selection.
+            'allowed_eggs' => Egg::query()->whereIn('id', $settings->allowedEggIds)->pluck('id')->all(),
+            // The form refuses more than ABSOLUTE_MAX, and older versions could save it.
+            'default_cpu' => $sanitizer->natural($settings->defaultQuota?->cpu),
+            'default_memory' => $sanitizer->natural($settings->defaultQuota?->memory),
+            'default_disk' => $sanitizer->natural($settings->defaultQuota?->disk),
+            'default_server_limit' => $sanitizer->natural($settings->defaultQuota?->serverLimit),
         ];
     }
 
@@ -132,12 +135,14 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
                         ->label(trans('pelican-provisioner::strings.settings.tags'))
                         ->helperText(trans('pelican-provisioner::strings.settings.tags_help'))
                         ->splitKeys(['Tab', ','])
+                        ->rules([self::listRule('deployment_tags')])
                         ->columnSpanFull(),
                     TagsInput::make('deployment_ports')
                         ->label(trans('pelican-provisioner::strings.settings.ports'))
                         ->placeholder('25565-25575')
                         ->helperText(trans('pelican-provisioner::strings.settings.ports_help'))
                         ->splitKeys(['Tab', ','])
+                        ->rules([self::listRule('deployment_ports')])
                         ->columnSpanFull(),
                     Toggle::make('allow_all_eggs')
                         ->label(trans('pelican-provisioner::strings.settings.allow_all_eggs'))
@@ -150,6 +155,7 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
                         ->options(fn (): array => Egg::query()->orderBy('name')->pluck('name', 'id')->all())
                         ->searchable()
                         ->multiple()
+                        ->maxItems(SettingsSanitizer::EGG_LIMIT)
                         ->preload(false)
                         ->columnSpanFull(),
                 ]),
@@ -187,33 +193,83 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             return;
         }
 
+        $overridden = $this->overriddenVariables($environment);
+
+        if ($overridden !== []) {
+            Notification::make()
+                ->title(trans('pelican-provisioner::strings.notifications.settings_overridden'))
+                ->body(trans('pelican-provisioner::strings.notifications.settings_overridden_help', ['variables' => implode(', ', $overridden)]))
+                ->warning()
+                ->persistent()
+                ->send();
+
+            return;
+        }
+
         Notification::make()
             ->title(trans('pelican-provisioner::strings.notifications.settings_saved'))
             ->success()
             ->send();
     }
 
+    /**
+     * Variables of the server environment win over the environment file. The repository that loaded the file refuses to write exactly those, so writing back the current value tells the two apart and changes nothing. Comparing with the file instead would be wrong right after another request saved it.
+     *
+     * @param  array<string, string>  $saved
+     * @return list<string>
+     */
+    private function overriddenVariables(array $saved): array
+    {
+        $repository = Env::getRepository();
+
+        return array_keys(array_filter($saved, function (string $value, string $name) use ($repository): bool {
+            $active = $repository->get($name);
+
+            return $active !== null && $active !== $value && !$repository->set($name, $active);
+        }, ARRAY_FILTER_USE_BOTH));
+    }
+
+    /**
+     * saveSettings refuses the same values, but by then the dialog is closed and every edit is lost.
+     *
+     * @param  'deployment_tags'|'deployment_ports'  $name
+     */
+    private static function listRule(string $name): Closure
+    {
+        return fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($name): void {
+            $error = (new SettingsSanitizer())->listError($name, $value, (array) config('pelican-provisioner'));
+
+            if ($error !== null) {
+                $fail(trans('pelican-provisioner::strings.settings.'.($error === 'repair' ? 'list_unreadable' : $name.'_invalid')));
+            }
+        };
+    }
+
     private function defaultQuotaField(string $name, string $label, ?string $suffix = null): TextInput
     {
+        $fields = ['default_cpu', 'default_memory', 'default_disk', 'default_server_limit'];
         $field = TextInput::make($name)
             ->label(trans('pelican-provisioner::strings.'.$label))
             ->helperText(trans($name === 'default_server_limit'
                 ? 'pelican-provisioner::strings.hint_server_limit'
                 : 'pelican-provisioner::strings.settings.default_quota_finite'))
+            ->requiredWith(array_values(array_diff($fields, [$name])))
+            ->validationMessages(['required_with' => trans('pelican-provisioner::strings.settings.default_quota_incomplete')])
             ->rules([
-                fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $name): void {
-                    $values = [
-                        'default_cpu' => $get('default_cpu'),
-                        'default_memory' => $get('default_memory'),
-                        'default_disk' => $get('default_disk'),
-                        'default_server_limit' => $get('default_server_limit'),
-                    ];
-                    $values[$name] = $value;
-
+                fn (): Closure => function (string $attribute, mixed $value, Closure $fail) use ($fields, $name): void {
                     try {
-                        DefaultQuota::parse($values);
+                        // The other three get a valid amount, so only this field is judged.
+                        DefaultQuota::parse([$name => $value] + array_fill_keys($fields, '1'));
+
+                        // Reading a stored amount may allow more than the form does.
+                        if ((int) $value > ResourceAmounts::ABSOLUTE_MAX) {
+                            throw new InvalidResourceAmountException();
+                        }
                     } catch (InvalidResourceAmountException) {
-                        $fail(trans('pelican-provisioner::strings.settings.default_quota_incomplete'));
+                        $fail(trans('pelican-provisioner::strings.settings.default_quota_amount', [
+                            'min' => $name === 'default_server_limit' ? 0 : 1,
+                            'max' => ResourceAmounts::ABSOLUTE_MAX,
+                        ]));
                     }
                 },
             ]);
@@ -233,7 +289,7 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
             ->required()
             ->integer()
             ->minValue(0)
-            ->maxValue(4_294_967_295);
+            ->maxValue(ResourceAmounts::ABSOLUTE_MAX);
     }
 
     private function hasSubdomainsPlugin(): bool

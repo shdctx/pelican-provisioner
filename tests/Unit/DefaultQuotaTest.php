@@ -44,7 +44,7 @@ it('uses the same amount checks as a quota an administrator types in', function 
         'default_server_limit' => '2',
     ]))->toEqual(new Quota(100, 2048, 10240, 2))
         ->and(QuotaLimits::parse(0))->toBe(0)
-        ->and(QuotaLimits::parse(ResourceAmounts::ABSOLUTE_MAX))->toBe(ResourceAmounts::ABSOLUTE_MAX);
+        ->and(QuotaLimits::parse(ResourceAmounts::STORED_MAX))->toBe(ResourceAmounts::STORED_MAX);
 
     expect(fn () => DefaultQuota::parse([
         'default_cpu' => '100',
@@ -58,7 +58,7 @@ it('uses the same amount checks as a quota an administrator types in', function 
             'default_disk' => '1',
             'default_server_limit' => '1',
         ]))->toThrow(InvalidResourceAmountException::class)
-        ->and(fn () => QuotaLimits::parse(ResourceAmounts::ABSOLUTE_MAX + 1))->toThrow(InvalidResourceAmountException::class)
+        ->and(fn () => QuotaLimits::parse(ResourceAmounts::STORED_MAX + 1))->toThrow(InvalidResourceAmountException::class)
         ->and(fn () => QuotaLimits::parse('1.5'))->toThrow(InvalidResourceAmountException::class)
         ->and(fn () => QuotaLimits::parse('01'))->toThrow(InvalidResourceAmountException::class);
 });

@@ -252,7 +252,7 @@ class ServerResourcePage extends ServerFormPage
             ->hint(function ($state) use ($name, $suffix): string {
                 $bounds = $this->bounds($name);
 
-                if ($bounds['min'] === 0 && $bounds['max'] === ResourceAmounts::ABSOLUTE_MAX) {
+                if ($bounds['min'] === 0) {
                     return trans('pelican-provisioner::strings.unlimited');
                 }
 
@@ -292,19 +292,19 @@ class ServerResourcePage extends ServerFormPage
             'memory' => $usage->unlimitedMemoryServers,
             default => $usage->unlimitedDiskServers,
         };
-        $maximum = app(QuotaPolicy::class)->maximum($limit, $used, $unlimited);
-
-        if ($maximum === null) {
-            return ['min' => 0, 'max' => ResourceAmounts::ABSOLUTE_MAX];
-        }
-
         $current = match ($resource) {
             'cpu' => (int) $server->cpu,
             'memory' => (int) $server->memory,
             default => (int) $server->disk,
         };
 
-        // Keeping or reducing the current size stays possible when the quota is already spent.
+        $maximum = app(QuotaPolicy::class)->maximum($limit, $used, $unlimited);
+
+        // Keeping or reducing the current size stays possible when the quota is already spent, or when the size is from before ABSOLUTE_MAX was lowered.
+        if ($maximum === null) {
+            return ['min' => 0, 'max' => max(ResourceAmounts::ABSOLUTE_MAX, $current)];
+        }
+
         return ['min' => 1, 'max' => max($maximum, $current)];
     }
 
