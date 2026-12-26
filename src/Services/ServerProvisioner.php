@@ -125,8 +125,10 @@ final class ServerProvisioner
             $this->hitRateLimit($actor, 'change', self::CHANGE_ATTEMPTS);
 
             $before = $this->exclusively($actor, fn (): ResourceAmounts => $this->placement->run(fn (): ResourceAmounts => DB::transaction(function () use ($server, $cpu, $memory, $disk): ResourceAmounts {
-                // SQLite only waits for another writer when the transaction starts with a write. After a read it refuses the first write at once.
-                Server::query()->whereKey($server->id)->touch();
+                // SQLite only waits for another writer when the transaction starts with a write. After a read it refuses the first write at once. On PostgreSQL this write could deadlock with a build change in the admin area.
+                if (DB::getDriverName() === 'sqlite') {
+                    Server::query()->whereKey($server->id)->touch();
+                }
 
                 /** @var Server|null $locked */
                 $locked = Server::query()->whereKey($server->id)->lockForUpdate()->first();
