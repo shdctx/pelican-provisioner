@@ -563,7 +563,7 @@ $rowKey = function ($page, string $environmentName): int|string {
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $page = $openCreateForm($allowedEgg, 'form-defaults');
-$buttonClasses = fn (string $html, string $attribute): ?string => preg_match('/<button\b(?=[^>]*'.$attribute.')[^>]*\bclass="([^"]*)"/', $html, $match) === 1 ? $match[1] : null;
+$buttonClasses = fn (string $html, string $attribute): ?string => preg_match('/<button\b(?=[^>]*'.$attribute.')[^>]*\sclass="([^"]*)"/', $html, $match) === 1 ? $match[1] : null;
 check('the create button has the classes of the primary button', $buttonClasses($page->html(), 'wire:click="save"'), $buttonClasses(Blade::render('<x-filament::button>Create</x-filament::button>'), 'type="button"'));
 $rows = array_values((array) $page->get('data.variables'));
 $rowFields = array_keys($rows[0] ?? []);
