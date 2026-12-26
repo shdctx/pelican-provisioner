@@ -254,6 +254,24 @@ $nodeError = fn (?int $memory): ?string => Livewire::actingAs($alice)->test(Crea
     ->errors()->toArray()['data.node_id'][0] ?? null;
 check('the form says when no node has room', $nodeError(50000), 'No node with free space is available. Ask an administrator.');
 check('and asks for a node when one has room or a size is missing', [$nodeError(64), $nodeError(null)], ['The node field is required.', 'The node field is required.']);
+/** Chooses a node while the size fits, then changes the memory and saves. */
+$chosenNodeError = fn (int $node, ?int $memory, bool $maintenance = false): ?string => tap(Livewire::actingAs($alice)->test(CreateServerPage::class)
+    ->set('data.name', 'form-chosen')
+    ->set('data.egg_id', $allowedEgg)
+    ->set('data.cpu', 10)
+    ->set('data.memory', 64)
+    ->set('data.disk', 64)
+    ->set('data.node_id', $node), fn () => Node::query()->whereKey($node)->update(['maintenance_mode' => $maintenance]))
+    ->set('data.memory', $memory)
+    ->call('save')
+    ->errors()->toArray()['data.node_id'][0] ?? null;
+check('the form says when the chosen node has no room for a larger size', $chosenNodeError($publicNode, 50000), 'This node has no room for that size. Choose a smaller value or another node, or ask an administrator.');
+check('and asks for the sizes when one is missing', $chosenNodeError($publicNode, null), 'Enter CPU, memory, and disk first.');
+check('but does not blame the room when the node went into maintenance or was never offered', [
+    $chosenNodeError($publicNode, 64, maintenance: true),
+    $chosenNodeError($untaggedNode, 64),
+], array_fill(0, 2, 'The selected node is invalid.'));
+Node::query()->whereKey($publicNode)->update(['maintenance_mode' => false]);
 $access(['node_mode' => null, 'allowed_node_ids' => null, 'egg_mode' => null, 'allowed_egg_ids' => null, 'allow_all_eggs' => false]);
 
 reset_state(['allowed_eggs' => (string) $allowedEgg]);
@@ -274,6 +292,105 @@ check('and another node in the list still works', [$saveOn('port-private', $priv
 $access(['node_mode' => null, 'allowed_node_ids' => null]);
 check('without a node choice the text stays general', $saveOn('port-none', null), ['No free port is available. Ask an administrator.']);
 $publicPorts->clone()->update(['server_id' => null]);
+
+section('Creating: only the submitted node is checked');
+
+$nodeDefaults = Node::query()->findOrFail($publicNode)->only(['memory', 'disk', 'cpu', 'public', 'maintenance_mode']) + ['tags' => json_encode(['user_creatable_servers'])];
+$privatePorts = Allocation::query()->where('node_id', $privateNode)->orderBy('port')->pluck('port');
+$nodeStates = [
+    'ready' => [],
+    'private' => ['public' => false],
+    'another tag' => ['tags' => json_encode(['other'])],
+    'no tags' => ['tags' => null],
+    'maintenance' => ['maintenance_mode' => true],
+    'memory full' => ['memory' => 63],
+    'disk full' => ['disk' => 63],
+    'cpu full' => ['cpu' => 9],
+    'no free port' => [],
+];
+/** For each state of the public node: what creating on it gives, and whether the form offers it. */
+$submitInEachState = function (array $columns) use ($access, $allowedEgg, $createOn, $nodeDefaults, $nodeStates, $offered, $privatePorts, $publicNode): array {
+    $results = [];
+
+    foreach ($nodeStates as $state => $changes) {
+        reset_state(['allowed_eggs' => (string) $allowedEgg, ...($state === 'no free port' ? ['deployment_ports' => $privatePorts->first().'-'.$privatePorts->last()] : [])]);
+        $access($columns);
+        Node::query()->whereKey($publicNode)->update([...$nodeDefaults, ...$changes]);
+        $results[$state] = [in_array($publicNode, $offered(), true), $createOn('ns', $allowedEgg, $publicNode)];
+    }
+
+    Node::query()->whereKey($publicNode)->update($nodeDefaults);
+
+    return $results;
+};
+$refused = [false, 'node_not_allowed'];
+$rulesForEveryNode = ['maintenance' => $refused, 'memory full' => $refused, 'disk full' => $refused, 'cpu full' => $refused, 'no free port' => [true, 'no_viable_allocation_found']];
+$taggedOnly = ['ready' => [true, 'allowed'], 'private' => $refused, 'another tag' => $refused, 'no tags' => $refused, ...$rulesForEveryNode];
+$namedInQuota = [...$taggedOnly, 'private' => [true, 'allowed'], 'another tag' => [true, 'allowed'], 'no tags' => [true, 'allowed']];
+$nobody = array_fill_keys(array_keys($nodeStates), $refused);
+check('add mode holds a node it does not name to every rule', $submitInEachState(['node_mode' => 'additive', 'allowed_node_ids' => json_encode([$privateNode])]), $taggedOnly);
+check('so does remove mode', $submitInEachState(['node_mode' => 'negative', 'allowed_node_ids' => json_encode([$privateNode])]), $taggedOnly);
+check('a node named in add mode needs no tag', $submitInEachState(['node_mode' => 'additive', 'allowed_node_ids' => json_encode([$publicNode])]), $namedInQuota);
+check('nor does one named in replace mode', $submitInEachState(['node_mode' => 'overwrite', 'allowed_node_ids' => json_encode([$publicNode])]), $namedInQuota);
+check('a node named in remove mode is always refused', $submitInEachState(['node_mode' => 'negative', 'allowed_node_ids' => json_encode([$publicNode])]), $nobody);
+check('so is a tagged node that replace mode does not name', $submitInEachState(['node_mode' => 'overwrite', 'allowed_node_ids' => json_encode([$privateNode])]), $nobody);
+
+reset_state(['allowed_eggs' => (string) $allowedEgg, 'deployment_tags' => '']);
+$access(['node_mode' => 'negative', 'allowed_node_ids' => null]);
+$results = [];
+foreach ([$publicNode, $untaggedNode, $privateNode, 999999] as $node) {
+    $results[] = $createOn('nt', $allowedEgg, $node);
+}
+check('an empty tag list allows every public node and no other', [$results, $offered()], [['allowed', 'allowed', 'node_not_allowed', 'node_not_allowed'], [$publicNode, $untaggedNode]]);
+
+$loadedNodes = 0;
+Node::retrieved(function () use (&$loadedNodes): void {
+    $loadedNodes++;
+});
+/** @return array{int, int} The queries $action sends and the nodes it loads. */
+$cost = function (callable $action) use (&$loadedNodes): array {
+    $loadedNodes = 0;
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $action();
+    $queries = count(DB::getQueryLog());
+    DB::disableQueryLog();
+    DB::flushQueryLog();
+
+    return [$queries, $loadedNodes];
+};
+$extraNodes = [];
+/** Half of the extra nodes are tagged and public, the other half are only named in the quota. */
+$costs = function (string $mode) use ($access, $alice, $allowedEgg, $cost, $createOn, $placedOn, $publicNode, &$extraNodes): array {
+    reset_state(['allowed_eggs' => (string) $allowedEgg]);
+    $access(['node_mode' => $mode, 'allowed_node_ids' => json_encode($mode === 'negative' ? [] : [$publicNode, ...$extraNodes])]);
+    // Fills whatever the panel caches on the first create.
+    $createOn('nc0', $allowedEgg, $publicNode);
+    $create = $cost(fn () => check('a create on a submitted node works: '.$mode, $createOn('nc1', $allowedEgg, $publicNode), 'allowed'));
+    $page = Livewire::actingAs($alice)->test(CreateServerPage::class)
+        ->set('data.name', 'nc2')
+        ->set('data.egg_id', $allowedEgg)
+        ->set('data.cpu', 10)
+        ->set('data.memory', 64)
+        ->set('data.disk', 64)
+        ->set('data.node_id', $publicNode);
+    $options = fn (): array => (new ReflectionMethod($page->instance(), 'nodeOptions'))->invoke($page->instance(), 10, 64, 64);
+    (new ReflectionProperty($page->instance(), 'nodeCache'))->setValue($page->instance(), null);
+    $form = [$cost($options)[0], $cost($options)[0], $cost(fn () => $page->call('save'))[0]];
+    check('and through the form: '.$mode, $placedOn('nc2'), 'Public Tagged');
+
+    return [$create, $form];
+};
+$fewNodes = array_map($costs, ['additive', 'negative', 'overwrite']);
+foreach (range(1, 10) as $number) {
+    $extra = Node::query()->findOrFail($publicNode)->replicate(['uuid', 'daemon_token_id', 'daemon_token'])->forceFill(['name' => 'Extra '.$number, 'public' => $number % 2 === 0]);
+    $extra->save();
+    $extraNodes[] = (int) $extra->id;
+}
+check('ten more nodes cost a create and the form no more queries', array_map($costs, ['additive', 'negative', 'overwrite']), $fewNodes);
+check('the form reads the nodes once per request', array_map(fn (array $costs): bool => $costs[1][1] < $costs[1][0], $fewNodes), [true, true, true]);
+Node::query()->whereKey($extraNodes)->delete();
+reset_state();
 
 section('Creating: invalid stored settings');
 

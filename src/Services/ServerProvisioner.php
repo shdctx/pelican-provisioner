@@ -450,20 +450,9 @@ final class ServerProvisioner
 
     private function chooseAllocation(User $actor, ResourceAmounts $requested, DeploymentSettings $settings, Grant $grant, mixed $submittedNode): Allocation
     {
-        $tagged = $this->nodes
-            ->handle($requested->memory, $requested->disk, $requested->cpu, $settings->tags)
-            ->pluck('id')
-            ->map(fn (mixed $id): int => (int) $id)
-            ->values()
-            ->all();
-        $selected = QuotaAllowlist::ids($grant->allowedNodeIds);
-        $mode = AccessMode::parse($grant->nodeMode);
-
-        if ($mode === AccessMode::Additive || $mode === AccessMode::Overwrite) {
-            $selected = $this->viableNodeIds($selected, $requested);
-        }
-
-        $resolved = $this->withoutMaintenance($this->allowlist->nodes($tagged, $grant->nodeMode, $selected));
+        $resolved = AccessMode::parse($grant->nodeMode) === null
+            ? $this->automaticNodeIds($requested, $settings)
+            : $this->submittedNodeIds($requested, $settings, $grant, PositiveId::parse($submittedNode));
         $placement = $this->allowlist->placement($submittedNode, $resolved, $grant->nodeMode);
 
         if ($placement->rejected) {
@@ -503,34 +492,35 @@ final class ServerProvisioner
         }
     }
 
-    /** @param list<int> $ids */
-    private function viableNodeIds(array $ids, ResourceAmounts $requested): array
+    /**
+     * Only the submitted node is checked. This runs under the placement lock, so checking every allowed node would hold up all other users. The rules for a tagged node are those of FindViableNodesService, which cannot check a single one.
+     *
+     * @return list<int>
+     */
+    private function submittedNodeIds(ResourceAmounts $requested, DeploymentSettings $settings, Grant $grant, ?int $nodeId): array
     {
-        if ($ids === []) {
+        $node = Node::query()->whereKey($nodeId)->where('maintenance_mode', false)->first();
+
+        if (!$node instanceof Node || !$node->isViable($requested->memory, $requested->disk, $requested->cpu)) {
             return [];
         }
 
-        $kept = [];
+        $tagged = $node->public && $this->allowlist->tagsAllow($settings->tags, (array) $node->tags);
 
-        foreach (Node::query()->whereIn('id', $ids)->get() as $node) {
-            if ($node instanceof Node && $node->isViable($requested->memory, $requested->disk, $requested->cpu)) {
-                $kept[] = (int) $node->id;
-            }
-        }
-
-        return $kept;
+        return $this->allowlist->nodes($tagged ? [(int) $node->id] : [], $grant->nodeMode, $grant->allowedNodeIds);
     }
 
     /**
      * The panel's node selection ignores maintenance. A server placed there could not be resized or deleted by its owner until it ends.
      *
-     * @param  list<int>  $ids
      * @return list<int>
      */
-    private function withoutMaintenance(array $ids): array
+    private function automaticNodeIds(ResourceAmounts $requested, DeploymentSettings $settings): array
     {
+        $viable = $this->nodes->handle($requested->memory, $requested->disk, $requested->cpu, $settings->tags);
+
         return Node::query()
-            ->whereIn('id', $ids)
+            ->whereIn('id', $viable->pluck('id')->all())
             ->where('maintenance_mode', false)
             ->pluck('id')
             ->map(fn (mixed $id): int => (int) $id)

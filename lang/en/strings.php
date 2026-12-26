@@ -64,6 +64,7 @@ return [
         'quota_exceeded' => 'That exceeds the quota you have left.',
         'no_viable_node_found' => 'No node with free space is available. Ask an administrator.',
         'no_viable_allocation_found' => 'No free port is available. Ask an administrator.',
+        'chosen_node_full' => 'This node has no room for that size. Choose a smaller value or another node, or ask an administrator.',
         'node_without_port' => 'This node has no free port. Choose another node or ask an administrator.',
         'node_did_not_answer' => 'The panel got no answer from the node, so no server was added. Trying again later may help. If it does not, ask an administrator.',
         'invalid_variables' => 'One or more startup variables are invalid.',
