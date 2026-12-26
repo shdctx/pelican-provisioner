@@ -601,6 +601,7 @@ reset_state(['allowed_eggs' => $usableEggs]);
 Node::query()->whereKey($publicNode)->update(['daemon_connect' => 1]);
 $page = $openCreateForm($allowedEgg, 'form-silent');
 check('the form says that the node did not answer', notified(fn () => $page->call('save')), ['The panel got no answer from the node, so no server was added. Trying again later may help. If it does not, ask an administrator.']);
+check('and the message stays until it is closed', notified(fn () => $page->call('save'), 'duration'), ['persistent']);
 Node::query()->whereKey($publicNode)->update(['daemon_connect' => 8080]);
 $page->call('save');
 check('and the open form works once it answers again', Server::query()->where('name', 'form-silent')->exists(), true);

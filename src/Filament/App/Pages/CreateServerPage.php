@@ -269,6 +269,8 @@ class CreateServerPage extends Page
                 ->title(trans('pelican-provisioner::strings.notifications.server_creation_failed'))
                 ->body($body)
                 ->danger()
+                // The answer of a silent node can take half a minute, so the user may be looking elsewhere.
+                ->duration($exception->failure === ProvisioningFailure::NoAnswer ? 'persistent' : 6000)
                 ->send();
         } catch (ConnectionException) {
             Notification::make()
