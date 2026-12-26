@@ -5,10 +5,10 @@
 Import the new version over the old one. This keeps every override. Do not uninstall the old version, because that deletes them.
 
 1. Back up the panel database.
-2. Disable the plugin in the plugin list.
+2. Disable the plugin in the plugin list. If it is marked as crashed, skip this step.
 3. Import the new zip with **Import from File** in the plugin list.
 4. Wait until the panel's notifications show "Plugin installed". "Plugin imported" appears earlier and is not enough. If you see "Could not install plugin", fix the cause and press **Install**. The overrides are still there.
-5. Enable the plugin if it is still disabled.
+5. Enable the plugin if it is still disabled or marked as crashed.
 
 If you copy the files instead, replace steps 3 to 5: delete the folder `plugins/pelican-provisioner` on the server, copy the unpacked new one in its place, and run `php artisan p:plugin:install`. Do not copy over the old folder. Old migration files stay behind and can make a later uninstall fail after it has deleted the overrides.
 
@@ -17,7 +17,7 @@ The default quota from 0.3.0 is not used any more. If you save a new one:
 - It applies to every user without an override. Until now those users could not create servers. Ban the ones who should stay out before you save it.
 - Accounts created while 0.3.0 had a default got an override with its amounts. If they should follow the new default, save the default first and then delete their overrides.
 
-All other settings stay in the environment file and keep working. Only the number of extra allocations now means something else: `1` used to give no extra port and now gives one. Lower it by one if you had added one to make up for that, see [the README](README.md#configure).
+All other settings stay in the environment file and keep working. Only the number of extra allocations means something else in versions after 0.5.0: `1` gave no extra port up to 0.5.0 and gives one now. If you had added one to make up for that, lower it by one, see [the README](README.md#configure).
 
 ## From user-creatable-servers
 
