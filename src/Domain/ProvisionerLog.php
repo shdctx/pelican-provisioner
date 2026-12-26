@@ -58,6 +58,16 @@ final class ProvisionerLog
         );
     }
 
+    public static function leftOnNode(string $uuid, string $node, string $port): string
+    {
+        return sprintf(
+            'Server %s was removed from the panel, but node "%s" did not confirm that it deleted it. It may still exist there and use port %s. Remove it on the node.',
+            self::plain($uuid),
+            self::plain($node),
+            self::plain($port),
+        );
+    }
+
     private static function size(int $value, string $unit): string
     {
         return $value === 0 ? 'unlimited' : $value.$unit;

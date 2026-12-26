@@ -49,19 +49,22 @@ class PelicanProvisionerServiceProvider extends ServiceProvider
         $this->app->scoped(QuotaAccess::class);
         // The provisioner and its node client must share one instance, because one takes the lock and the other gives it back.
         $this->app->scoped(PlacementLock::class);
+        $deletion = fn (Container $app): ServerDeletionService => new ServerDeletionService(
+            $app->make(ConnectionInterface::class),
+            $app->make(StrictDaemonServerRepository::class),
+            $app->make(DatabaseManagementService::class),
+            $app->make(BackupAdapterService::class),
+        );
         $this->app->when(ServerProvisioner::class)
             ->needs(ServerCreationService::class)
             ->give(fn (Container $app): ServerCreationService => $app->make(ServerCreationService::class, [
                 'daemonServerRepository' => $app->make(PlacingDaemonServerRepository::class),
+                // The panel deletes a new server itself when the node does not answer.
+                'serverDeletionService' => $deletion($app),
             ]));
         $this->app->when(ServerProvisioner::class)
             ->needs(ServerDeletionService::class)
-            ->give(fn (Container $app): ServerDeletionService => new ServerDeletionService(
-                $app->make(ConnectionInterface::class),
-                $app->make(StrictDaemonServerRepository::class),
-                $app->make(DatabaseManagementService::class),
-                $app->make(BackupAdapterService::class),
-            ));
+            ->give($deletion);
 
         Gate::policy(ResourceQuota::class, ResourceQuotaPolicy::class);
         Gate::policy(QuotaBan::class, QuotaBanPolicy::class);

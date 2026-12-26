@@ -16,21 +16,23 @@ use Throwable;
  */
 final class StrictDaemonServerRepository extends DaemonServerRepository
 {
+    public function __construct(private readonly PlacementLock $placement) {}
+
     public function delete(bool $keepBackups = false): void
     {
         try {
             parent::delete(...func_get_args());
         } catch (RequestException $exception) {
-            if ($exception->response->status() === 404) {
-                return;
+            if ($exception->response->status() !== 404) {
+                throw new ConnectionException($exception->getMessage(), $exception->getCode(), $exception);
             }
-
-            throw new ConnectionException($exception->getMessage(), $exception->getCode(), $exception);
         } catch (ConnectionException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
             // Code 0, because the panel reads a 404 as already gone.
             throw new ConnectionException($exception->getMessage(), 0, $exception);
         }
+
+        $this->placement->serverOnNode = null;
     }
 }

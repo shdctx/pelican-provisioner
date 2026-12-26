@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PelicanProvisioner\Services;
 
+use App\Models\Server;
 use Closure;
 
 /**
@@ -21,11 +22,15 @@ final class PlacementLock
     /** The server that the running create has saved. Its cleanup needs the id, because the panel's creation service throws without naming the server. */
     public ?int $savedServerId = null;
 
+    /** The new server, as long as the node may have it. */
+    public ?Server $serverOnNode = null;
+
     public function __construct(private readonly NamedLock $lock) {}
 
     public function run(callable $callback): mixed
     {
         $this->savedServerId = null;
+        $this->serverOnNode = null;
         $this->release = $this->lock->acquire(self::NAME);
 
         try {

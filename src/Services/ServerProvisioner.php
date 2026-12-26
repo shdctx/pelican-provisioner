@@ -499,6 +499,16 @@ final class ServerProvisioner
                 $this->deletion->withForce($force)->handle($server);
             }
         }, 100, fn (Throwable $exception): bool => (new ConcurrencyErrorDetector())->causedByConcurrencyError($exception));
+
+        // A forced deletion removes the server from the panel even when the node did not delete it.
+        $left = $this->placement->serverOnNode;
+
+        if ($left?->id === $serverId) {
+            $this->log('warning', ProvisionerLog::leftOnNode((string) $left->uuid, (string) $left->node->name, (string) $left->allocation?->port), [
+                'server_uuid' => $left->uuid,
+                'node_id' => $left->node_id,
+            ]);
+        }
     }
 
     private function assertNodeHasRoom(Server $server, ResourceAmounts $growth): void

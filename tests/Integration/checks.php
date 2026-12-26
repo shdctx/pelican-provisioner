@@ -32,6 +32,8 @@ use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
 use Filament\Pages\Page;
 use Filament\Panel;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\NetworkTimeoutException;
 use Illuminate\Cache\ArrayLock;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Contracts\Http\Kernel;
@@ -777,6 +779,59 @@ check('and a resize tells the owner that the node does not know the new size', [
 check('which is stored', Server::query()->findOrFail($server->id)->cpu, 20);
 DB::table('nodes')->where('id', $server->node_id)->update(['daemon_token' => $token]);
 check('with the right token the delete works', [outcome(fn () => provisioner()->delete($deleted)), Server::query()->pluck('name')->all()], ['allowed', ['resized']]);
+
+section('When the node may keep a server the panel gave up');
+
+$late = fn (HttpRequest $request) => throw new NetworkTimeoutException('Operation timed out', $request->toPsrRequest());
+$offline = fn (HttpRequest $request) => throw new ConnectException('Could not connect to server', $request->toPsrRequest());
+$unbuildable = fn () => throw new RuntimeException('The node token cannot be decrypted.');
+$answer = fn (int $status, ?string $tokenId = null) => fn () => Http::response('', $status, ['User-Agent' => 'Pelican Wings/v1.0.0 (id:'.($tokenId ?? file_get_contents('/tmp/wings-token-id')).')']);
+$proxy = fn (int $status) => fn () => Http::response('', $status);
+$leftWarnings = function (): array {
+    $logs = implode('', array_map(fn (string $file): string => (string) file_get_contents($file), glob(storage_path('logs/*.log')) ?: []));
+    preg_match_all('/WARNING: (Server \S+ was removed from the panel, but .*? Remove it on the node\.)/', $logs, $matches);
+
+    return $matches[1];
+};
+$lowerQuota = null;
+Server::created(function () use (&$lowerQuota): void {
+    $lowerQuota === null || $lowerQuota();
+});
+
+foreach ([
+    'the node answers too late and the delete does not arrive' => [$late, $offline, null, true],
+    'the delete is not answered in time either' => [$late, $late, null, true],
+    'a proxy gives up on the node both times' => [$proxy(504), $proxy(504), null, true],
+    'the create is taken back and the delete does not arrive' => [$answer(204), $offline, fn () => ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 5]), true],
+    'the delete works' => [$late, $answer(204), null, false],
+    'the node does not have the server' => [$late, $answer(404), null, false],
+    'the node was never reached' => [$offline, $offline, null, false],
+    'the request cannot be built' => [$unbuildable, $unbuildable, null, false],
+    'the node refuses the panel' => [$answer(403), $answer(403), null, false],
+    'the node still has an old token' => [$answer(403, 'old'), $answer(403, 'old'), null, false],
+    'a proxy refuses the request' => [$proxy(403), $proxy(403), null, false],
+    'the node is down behind a proxy' => [$proxy(502), $proxy(502), null, false],
+    'the node fails to take the server' => [$answer(500), $answer(500), null, false],
+] as $case => [$onCreate, $onDelete, $lowerQuota, $warned]) {
+    reset_state(['allowed_eggs' => $usableEggs, 'deployment_ports' => '25571']);
+    $before = count($leftWarnings());
+    $sent = null;
+    Http::fake(function (HttpRequest $request) use ($onCreate, $onDelete, &$sent) {
+        $sent ??= $request['uuid'] ?? null;
+
+        return ($request->method() === 'POST' ? $onCreate : $onDelete)($request);
+    });
+    $failure = outcome(fn () => create_server('lost', $allowedEgg));
+    Http::swap(new HttpFactory(app('events')));
+    $expected = $warned ? ['Server '.$sent.' was removed from the panel, but node "'.Node::query()->findOrFail($node->id)->name.'" did not confirm that it deleted it. It may still exist there and use port 25571. Remove it on the node.'] : [];
+    $reason = match (true) {
+        $lowerQuota !== null => 'quota_exceeded',
+        in_array($onCreate, [$late, $offline], true) => 'node_did_not_answer',
+        default => 'unknown_server_creation_error',
+    };
+    check(($warned ? 'the log names the server, node, and port when ' : 'the log says nothing when ').$case, [$failure, Server::query()->count(), array_slice($leftWarnings(), $before)], [$reason, 0, $expected]);
+}
+$lowerQuota = null;
 
 section('When the panel log cannot be written');
 

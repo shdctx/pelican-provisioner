@@ -49,6 +49,8 @@ Creating is limited to 10 attempts per user in 10 minutes. Resizing and deleting
 
 Locks stop two changes at the same time from both using the last of a quota, a port, or the room on a node. With MySQL or MariaDB they are held in the database. With any other database they are held in the cache, so several web servers need a shared one such as Redis. SQLite is fine for small panels, but busy panels should use MariaDB or MySQL, because SQLite allows only one writer at a time, and creating a server can then fail and has to be repeated. Database clusters such as Galera or Percona XtraDB are not supported, because these locks (`GET_LOCK`) only work inside one database server.
 
+If a node accepts a new server but answers too late, and the panel then cannot reach it to delete that server again, the server may keep running there and block its port. The panel log then names the server, the node, and the port, so you can remove it on the node.
+
 ## Local panel
 
 `docker/compose.yml` runs the panel on SQLite with Wings beside it, for local testing only. Published ports listen on this machine only. From `docker/`:
