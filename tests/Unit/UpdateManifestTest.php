@@ -28,6 +28,14 @@ it('only tells the release that replaced the tables to uninstall', function () {
         ->and(UpdateManifest::releaseNotes('1.0.0'))->not->toContain('Uninstall');
 });
 
+it('tells every later release that extra allocations count differently', function (string $version) {
+    expect(UpdateManifest::releaseNotes($version))->toContain('extra allocations');
+})->with(['0.5.1', '1.0.0']);
+
+it('sends users of 0.3.0 and older to the upgrade guide', function () {
+    expect(UpdateManifest::releaseNotes('0.5.1'))->toContain('https://github.com/HttpRafa/pelican-provisioner/blob/main/MIGRATE.md');
+});
+
 it('sets the version from the tag on the release branch', function () {
     $workflow = (string) file_get_contents(dirname(__DIR__, 2).'/.github/workflows/release.yml');
 

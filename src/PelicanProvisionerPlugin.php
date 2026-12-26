@@ -108,7 +108,7 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
                 ->columns(fn (): int => $this->hasSubdomainsPlugin() ? 4 : 3)
                 ->schema([
                     $this->limitField('database_limit', 'settings.database_limit'),
-                    $this->limitField('allocation_limit', 'settings.allocation_limit'),
+                    $this->limitField('allocation_limit', 'settings.allocation_limit', 'settings.allocation_limit_help'),
                     $this->limitField('backup_limit', 'settings.backup_limit'),
                     $this->limitField('subdomain_limit', 'settings.subdomain_limit')
                         ->visible(fn (): bool => $this->hasSubdomainsPlugin()),
@@ -300,11 +300,11 @@ class PelicanProvisionerPlugin implements HasPluginSettings, Plugin
         return $field;
     }
 
-    private function limitField(string $name, string $label): TextInput
+    private function limitField(string $name, string $label, string $help = 'hint_feature_limit'): TextInput
     {
         return TextInput::make($name)
             ->label(trans('pelican-provisioner::strings.'.$label))
-            ->helperText(trans('pelican-provisioner::strings.hint_feature_limit'))
+            ->helperText(trans('pelican-provisioner::strings.'.$help))
             ->required()
             ->integer()
             ->minValue(0)

@@ -102,6 +102,17 @@ check('locked and hidden variables keep their defaults', stored_environment($ser
 ]);
 check('an egg outside the list is refused', outcome(fn () => create_server('c', $forbiddenEgg)), 'egg_not_allowed');
 
+reset_state(['allowed_eggs' => (string) $allowedEgg, 'allocation_limit' => '1']);
+$server = Server::query()->findOrFail(create_server('b2', $allowedEgg)->id);
+// The panel's own condition for offering another port.
+$canAddPort = fn (): bool => $server->allocations()->count() < $server->allocation_limit;
+check('one extra allocation leaves room for one more port', $canAddPort(), true);
+Allocation::query()->where('node_id', $server->node_id)->whereNull('server_id')->firstOrFail()->update(['server_id' => $server->id]);
+check('and for no second one', $canAddPort(), false);
+
+reset_state(['allowed_eggs' => (string) $allowedEgg, 'allocation_limit' => '4294967295']);
+check('the largest value still fits the column', Server::query()->findOrFail(create_server('b3', $allowedEgg)->id)->allocation_limit, ResourceAmounts::ABSOLUTE_MAX);
+
 reset_state(['allow_all_eggs' => 'true']);
 check('allowing every egg is an explicit switch', outcome(fn () => create_server('d', $forbiddenEgg)), 'allowed');
 
@@ -393,6 +404,14 @@ check('growing within the node works', outcome(fn () => resize($server, 10, 200,
 check('and is saved', Server::query()->findOrFail($server->id)->memory, 200);
 Server::query()->whereKey($server->id)->update(['memory' => 5000]);
 check('shrinking on an overfull node stays possible', outcome(fn () => resize($server, 10, 4000, 64)), 'allowed');
+Server::query()->whereKey($server->id)->update(['memory' => 5000]);
+check('so does growing the cpu while the memory shrinks', outcome(fn () => resize($server, 20, 4500, 64)), 'allowed');
+check('and while the memory stays the same', outcome(fn () => resize($server, 30, 4500, 64)), 'allowed');
+check('the overfull memory itself cannot grow', outcome(fn () => resize($server, 30, 4501, 64)), 'node_full');
+ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 1000]);
+as_user('alice');
+check('nor can the cpu grow past the node while the memory shrinks', outcome(fn () => resize($server, 401, 4400, 64)), 'node_full');
+check('the node keeps its own limits', Node::query()->findOrFail($server->node_id)->only(['memory', 'disk', 'cpu']), ['memory' => 4096, 'disk' => 20480, 'cpu' => 400]);
 
 reset_state(['allowed_eggs' => $usableEggs]);
 ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 400]);
@@ -1267,9 +1286,14 @@ use_up_changes($alice);
 check('a delete over the rate limit asks to wait a few minutes', $deleteThroughPage(), ['Too many changes in a short time. Wait a few minutes and try again.']);
 check('and none of them removed the server', Server::query()->whereKey($server->id)->exists(), true);
 clear_rate_limits();
+$html = $openResizeForm()->set('data.cpu', 50)->set('data.memory', 48)->html();
+check('the hint has a space before the unit but not before the percent sign', [preg_match('/\b2000 Mi?B left/', $html), preg_match('/\b150% left/', $html)], [1, 1]);
 $page = $openResizeForm()->set('data.memory', 999999)->call('save');
 check('a size over the quota is refused with the right limit', $page->errors()->toArray()['data.memory'][0] ?? null, 'The memory may not be greater than 2048.');
 ResourceQuota::query()->where('user_id', $alice->id)->update(['memory' => 64]);
+$hasHint = fn (int $typed, string $amount): bool => preg_match('/(?<!\d)'.preg_quote($amount, '/').'\s*Mi?B left/', $openResizeForm()->set('data.memory', $typed)->html()) === 1;
+check('the hint for an owner over quota counts from the quota', $hasHint(40, '24'), true);
+check('and does not go below zero', $hasHint(100, '0'), true);
 $page = $openResizeForm()->set('data.memory', 100)->call('save');
 check('an owner over quota can shrink through the form', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->memory], [[], 100]);
 ResourceQuota::query()->where('user_id', $alice->id)->update(['memory' => 0, 'disk' => 0]);
@@ -1280,6 +1304,28 @@ $page->set('data.cpu', 5)->call('save');
 check('and may stay when something else is resized', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->only(['cpu', 'memory'])], [[], ['cpu' => 5, 'memory' => 3_000_000_000]]);
 $page = $openResizeForm()->set('data.memory', 3_000_000_001)->call('save');
 check('but cannot grow', [array_keys($page->errors()->toArray()), Server::query()->findOrFail($server->id)->memory], [['data.memory'], 3_000_000_000]);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+$server = mark_installed(create_server('un1', $allowedEgg));
+$other = mark_installed(create_server('un2', $allowedEgg));
+$finite = mark_installed(create_server('un3', $allowedEgg, cpu: 50));
+Server::query()->whereKey([$server->id, $other->id])->update(['cpu' => 0]);
+$quotaWidget = function () use ($alice) {
+    as_user('alice');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+
+    return Livewire::actingAs($alice)->test(QuotaOverview::class);
+};
+$warning = trans('pelican-provisioner::strings.widget.unlimited_server');
+check('the widget names an unlimited server as the reason', substr_count($quotaWidget()->html(), $warning), 1);
+$page = $openResizeForm()->set('data.cpu', 151)->call('save');
+check('one of two unlimited servers cannot go over the quota', str_contains($page->errors()->toArray()['data.cpu'][0] ?? '', 'may not be greater than 150.'), true);
+$page = $openResizeForm()->set('data.cpu', 100)->call('save');
+check('but can be limited through the form', [$page->errors()->toArray(), Server::query()->findOrFail($server->id)->cpu], [[], 100]);
+check('a finite server cannot grow while another is unlimited', outcome(fn () => resize($finite, 51, 64, 64)), 'quota_exceeded');
+check('and nothing new can be created', outcome(fn () => create_server('un4', $allowedEgg)), 'quota_exceeded');
+check('the last unlimited server can be limited too', outcome(fn () => resize($other, 50, 64, 64)), 'allowed');
+check('and the widget shows the usual text again', substr_count($quotaWidget()->html(), $warning), 0);
 
 section('Pages render for their intended users');
 

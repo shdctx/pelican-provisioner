@@ -39,9 +39,11 @@ The override form starts empty, so every limit is a choice.
 - `0` on CPU, memory, or disk means that resource is unlimited. A server created with `0` does not count against the node's capacity. A finite quota cannot create an unlimited server.
 - `0` on the server limit means there is no cap on how many servers the user can own.
 
-Databases, extra allocations, backups, and subdomains are separate limits in the plugin settings. They are copied onto each server a user creates. `0` means that server cannot add any of that feature. Subdomains appear only when the subdomains plugin is enabled.
+Databases, extra allocations, backups, and subdomains are separate limits in the plugin settings. They are copied onto each server a user creates. `0` means that server cannot add any of that feature. Subdomains appear only when the subdomains plugin is enabled. The panel counts a server's first port against its allocation limit, so 1 extra allocation is stored as a limit of 2. Versions up to 0.5.0 stored the setting unchanged, and 1 gave no extra port. If you entered one more than you wanted because of that, lower the setting by one. Existing servers keep the limit they have.
 
 Resizing is on by default. Deleting stays off until it is enabled in the plugin settings. Only the server owner can open the resources page or delete from it. A suspended server, one that is still installing, or one that is being transferred cannot be resized or deleted here. A server whose installation failed cannot be resized, but its owner can still delete it when deleting is enabled. With resizing switched off and deleting on, the page only offers the delete button. Keeping or reducing a size is allowed even when the owner is over quota. A resize cannot grow past what the node allows.
+
+That does not cover a size of `0` under a finite quota. A server that is unlimited on such a resource can only be resized if that resource gets a size that fits the quota in the same change. Other unlimited servers do not prevent this, so several can be limited one after the other.
 
 Creating is limited to 10 attempts per user in 10 minutes. Resizing and deleting share a limit of 30. If the panel runs on more than one machine, use Redis for the cache so that limit is shared. If the panel sends webhooks, do not use the `sync` queue: a slow webhook would hold up other users who create or resize at the same time.
 

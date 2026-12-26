@@ -73,6 +73,38 @@ it('lets an owner turn their unlimited server into a finite one that fits', func
     ))->not->toThrow(QuotaViolationException::class);
 });
 
+it('lets an owner of several unlimited servers limit them one at a time', function () {
+    $quota = new Quota(200, 4096, 4096, null);
+    $unlimited = new ResourceAmounts(0, 512, 512);
+    $finite = new ResourceAmounts(50, 512, 512);
+    $usage = Usage::fromServers([$unlimited, $unlimited, $finite]);
+    $resize = fn (ResourceAmounts $current, int $cpu): Closure => fn () => quotaPolicy()->assertCanUpdate($quota, $usage, $current, new ResourceAmounts($cpu, 512, 512));
+
+    expect($resize($unlimited, 150))->not->toThrow(QuotaViolationException::class)
+        ->and($resize($unlimited, 151))->toThrow(QuotaViolationException::class)
+        ->and($resize($unlimited, 0))->toThrow(QuotaViolationException::class)
+        ->and($resize($finite, 51))->toThrow(QuotaViolationException::class)
+        ->and($resize($finite, 50))->not->toThrow(QuotaViolationException::class)
+        ->and(fn () => quotaPolicy()->assertCanCreate($quota, $usage, new ResourceAmounts(10, 512, 512)))->toThrow(QuotaViolationException::class);
+});
+
+it('offers the same maximum for a resize as it accepts', function () {
+    expect(quotaPolicy()->resizeMaximum(200, 50, 1, 0))->toBe(150)
+        ->and(quotaPolicy()->resizeMaximum(200, 250, 1, 0))->toBe(0)
+        ->and(quotaPolicy()->resizeMaximum(200, 0, 2, 50))->toBe(50)
+        ->and(quotaPolicy()->resizeMaximum(200, 100, 0, 50))->toBe(100)
+        ->and(quotaPolicy()->resizeMaximum(200, 250, 0, 50))->toBe(50)
+        ->and(quotaPolicy()->resizeMaximum(0, 50, 1, 0))->toBeNull();
+});
+
+it('leaves an owner who is over quota only the share inside the quota', function () {
+    expect(quotaPolicy()->resizeShare(500, 0, 0, 1000))->toBe(500)
+        ->and(quotaPolicy()->resizeShare(500, 600, 0, 1000))->toBe(0)
+        ->and(quotaPolicy()->resizeShare(200, 50, 1, 0))->toBe(150)
+        ->and(quotaPolicy()->resizeShare(200, 50, 1, 50))->toBe(0)
+        ->and(quotaPolicy()->resizeShare(0, 50, 1, 0))->toBeNull();
+});
+
 it('lets an owner who is over quota shrink but not grow', function () {
     $quota = new Quota(100, 1024, 1024, null);
     $current = new ResourceAmounts(90, 512, 512);

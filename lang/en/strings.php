@@ -40,6 +40,7 @@ return [
     ],
     'widget' => [
         'remaining' => ':amount left',
+        'unlimited_server' => 'A server without a limit uses up this quota.',
     ],
     'modals' => [
         'delete_server_confirm' => 'Delete this server?',
@@ -86,6 +87,7 @@ return [
         'limits_help' => 'These limits are copied onto every server a user creates. They are separate from the CPU, memory, and disk quota.',
         'database_limit' => 'Databases per server',
         'allocation_limit' => 'Extra allocations per server',
+        'allocation_limit_help' => 'Ports a user can add besides the first one. 0 means none. Up to version 0.5.0 the first port was counted, so 1 gave no extra port.',
         'backup_limit' => 'Backups per server',
         'subdomain_limit' => 'Subdomains per server',
         'permissions' => 'What owners can change',

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace PelicanProvisioner\Domain;
 
 /**
- * 0 on CPU, memory, or disk means unlimited. A finite quota cannot create or keep an unlimited server, and an existing 0 server consumes the whole finite quota. A server limit of null or 0 means there is no count cap. Keeping or reducing a finite size is always allowed, so an owner who is over quota can still shrink a server.
+ * 0 on CPU, memory, or disk means unlimited. A finite quota cannot create or keep an unlimited server, and an existing 0 server consumes the whole finite quota. Setting such a server to a finite size only looks at the finite sizes of the others, or an owner of two unlimited servers could never limit either of them. A server limit of null or 0 means there is no count cap. Keeping or reducing a finite size is always allowed, so an owner who is over quota can still shrink a server.
  */
 final class QuotaPolicy
 {
@@ -52,6 +52,20 @@ final class QuotaPolicy
         return min(ResourceAmounts::ABSOLUTE_MAX, $limit - $used);
     }
 
+    /** The largest size a server can be resized to. Keeping or reducing a finite size stays possible when the quota is already spent. */
+    public function resizeMaximum(int $limit, int $used, int $unlimitedServers, int $current): ?int
+    {
+        $share = $this->resizeShare($limit, $used, $unlimitedServers, $current);
+
+        return $share === null ? null : max($share, $current);
+    }
+
+    /** What the quota leaves for a server besides the others. It is below the current size when the owner is over quota. */
+    public function resizeShare(int $limit, int $used, int $unlimitedServers, int $current): ?int
+    {
+        return $this->maximum($limit, $used, $this->blockingServers($unlimitedServers, $current));
+    }
+
     public function remainingServers(Quota $quota, Usage $usage): ?int
     {
         $cap = $quota->serverCap();
@@ -78,7 +92,13 @@ final class QuotaPolicy
             return;
         }
 
-        $this->assertResource($limit, $used, $unlimitedServers, $requested, $resource);
+        $this->assertResource($limit, $used, $this->blockingServers($unlimitedServers, $current), $requested, $resource);
+    }
+
+    /** Other unlimited servers do not stop an unlimited server from getting a finite size, because that only reduces what the owner holds. */
+    private function blockingServers(int $unlimitedServers, int $current): int
+    {
+        return $current === 0 ? min(0, $unlimitedServers) : $unlimitedServers;
     }
 
     private function assertResource(int $limit, int $used, int $unlimitedServers, int $requested, QuotaResource $resource): void
