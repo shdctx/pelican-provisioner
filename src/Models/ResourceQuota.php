@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Cache;
+use PelicanProvisioner\Domain\AccessMode;
 use PelicanProvisioner\Domain\Quota;
+use PelicanProvisioner\Domain\QuotaAllowlist;
 use Throwable;
 
 /**
@@ -79,6 +81,34 @@ class ResourceQuota extends Model
             disk: (int) $this->disk,
             serverLimit: $this->server_limit === null ? null : (int) $this->server_limit,
         );
+    }
+
+    /**
+     * The egg and node rules as the history and the view dialog show them. They only count the entries, because an override can name nodes that the reader may not see.
+     *
+     * @return array{eggs: string, nodes: string}
+     */
+    public function accessRules(): array
+    {
+        return [
+            'eggs' => $this->accessRule($this->egg_mode, $this->allowed_egg_ids, (bool) $this->allow_all_eggs),
+            'nodes' => $this->accessRule($this->node_mode, $this->allowed_node_ids, false),
+        ];
+    }
+
+    private function accessRule(mixed $mode, mixed $ids, bool $everyEgg): string
+    {
+        $parsed = AccessMode::parse($mode);
+
+        if ($parsed === null) {
+            return trans('pelican-provisioner::strings.admin.mode_inherit');
+        }
+
+        if ($parsed === AccessMode::Overwrite && $everyEgg) {
+            return trans('pelican-provisioner::strings.admin.all_eggs');
+        }
+
+        return trans('pelican-provisioner::strings.admin.mode_'.$parsed->value).' ('.count(QuotaAllowlist::ids($ids)).')';
     }
 
     /** @return array<string, string> */

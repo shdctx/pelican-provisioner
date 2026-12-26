@@ -9,16 +9,16 @@ namespace PelicanProvisioner\Domain;
  */
 final class ProvisionerLog
 {
-    public static function created(string $server, string $owner, string $egg, int $cpu, int $memory, int $disk): string
+    public static function created(string $server, string $owner, string $egg, int $cpu, int $memory, int $disk, string $unit): string
     {
         return sprintf(
-            'Created server "%s" for %s with the %s egg (%d%% CPU, %d memory, %d disk).',
+            'Created server "%s" for %s with the %s egg (%s CPU, %s memory, %s disk).',
             self::plain($server),
             self::plain($owner),
             self::plain($egg),
-            $cpu,
-            $memory,
-            $disk,
+            self::size($cpu, '%'),
+            self::size($memory, $unit),
+            self::size($disk, $unit),
         );
     }
 
@@ -44,6 +44,11 @@ final class ProvisionerLog
             self::plain($server),
             self::plain($owner),
         );
+    }
+
+    private static function size(int $value, string $unit): string
+    {
+        return $value === 0 ? 'unlimited' : $value.$unit;
     }
 
     private static function plain(string $value): string
