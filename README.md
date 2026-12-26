@@ -4,13 +4,13 @@ Users can create, resize, and optionally delete their own servers. CPU, memory, 
 
 The plugin loads on Pelican 1.0.0-rc.2 and later 1.x releases. The installed folder must be named `pelican-provisioner`.
 
-Moving quotas from the official user-creatable-servers plugin, or from 0.3.0 of this plugin: [MIGRATE.md](MIGRATE.md). Security reports: [SECURITY.md](SECURITY.md).
+Moving quotas from the official user-creatable-servers plugin, or upgrading from 0.3.0 or older: [MIGRATE.md](MIGRATE.md). Security reports: [SECURITY.md](SECURITY.md).
 
 ## Install
 
 Import the zip from the [releases page](https://github.com/HttpRafa/pelican-provisioner/releases), or copy this directory to `plugins/pelican-provisioner`. Then install it from the plugin list or with `php artisan p:plugin:install`.
 
-The panel finds new releases through the update manifest on that page and offers them in the plugin list. An update keeps overrides, bans, and settings. Uninstalling drops every override and ban. Moving from 0.3.0 to 0.4.0 is covered in [MIGRATE.md](MIGRATE.md).
+The panel finds new releases through the update manifest on that page and offers them in the plugin list. An update keeps overrides, bans, and settings. While it runs, pages can fail for a few seconds. If the plugin list shows the plugin as crashed afterwards, enable it again. To update by copying, delete the old folder first, copy the new one, and install it again. Files that a new version removed would otherwise stay. Uninstalling drops every override and ban. Versions up to 0.3.0 are not offered updates. Upgrade them as described in [MIGRATE.md](MIGRATE.md).
 
 ## Configure
 

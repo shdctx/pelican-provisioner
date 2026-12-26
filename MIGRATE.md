@@ -1,6 +1,25 @@
-# Migrate from user-creatable-servers
+# Migrate
 
-Upgrading this plugin from 0.3.0 is an uninstall, then an install of the new zip. Uninstall drops `provisioner_quotas` and `provisioner_quota_bans`. The new install creates both empty. Rows from 0.3.0 are not imported. Enter overrides and bans again after install. The default from 0.3.0 is not read, because it only applied to new accounts and now applies to every user without an override. Save a default in the plugin settings when you want that. Other plugin settings stay in the environment file and keep working.
+## From 0.1.0, 0.2.0, or 0.3.0 of this plugin
+
+Import the new version over the old one. This keeps every override. Do not uninstall the old version, because that deletes them.
+
+1. Back up the panel database.
+2. Disable the plugin in the plugin list. If it is marked as crashed, skip this step.
+3. Import the new zip with **Import from File** in the plugin list.
+4. Wait until the panel's notifications show "Plugin installed". "Plugin imported" appears earlier and is not enough. If you see "Could not install plugin", fix the cause and press **Install**. The overrides are still there.
+5. Enable the plugin if it is still disabled or marked as crashed.
+
+If you copy the files instead, replace steps 3 to 5: delete the folder `plugins/pelican-provisioner` on the server, copy the unpacked new one in its place, and run `php artisan p:plugin:install`. Do not copy over the old folder. Old migration files stay behind and can make a later uninstall fail after it has deleted the overrides.
+
+The default quota from 0.3.0 is not used any more. If you save a new one:
+
+- It applies to every user without an override. Until now those users could not create servers. Ban the ones who should stay out before you save it.
+- Accounts created while 0.3.0 had a default got an override with its amounts. If they should follow the new default, save the default first and then delete their overrides.
+
+All other settings stay in the environment file and keep working. Only the number of extra allocations means something else in versions after 0.5.0: `1` gave no extra port up to 0.5.0 and gives one now. If you had added one to make up for that, lower it by one, see [the README](README.md#configure).
+
+## From user-creatable-servers
 
 The steps below copy quotas from the official user-creatable-servers plugin onto a fresh install. Those copied rows are overrides. Users without a copied row use the saved default.
 
