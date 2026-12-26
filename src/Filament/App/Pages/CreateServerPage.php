@@ -203,7 +203,7 @@ class CreateServerPage extends Page
                                         ->variableDesc(fn (Get $get): ?string => $this->trustedVariable($get)?->description)
                                         ->variableEnv(fn (Get $get): ?string => $this->trustedVariable($get)?->env_variable)
                                         ->variableDefault(fn (Get $get): ?string => $this->trustedVariable($get)?->default_value)
-                                        ->variableRules(fn (Get $get): array => $this->trustedVariable($get)?->rules ?? [])
+                                        ->variableRules(fn (Get $get): array => $this->fieldRules($this->trustedVariable($get)))
                                         ->disabled(fn (Get $get): bool => !$this->trustedVariable($get)?->user_editable)
                                         // The user cannot correct a locked value. The service checks it and says that an administrator has to.
                                         ->validatedWhenNotDehydrated(false)
@@ -407,11 +407,30 @@ class CreateServerPage extends Page
     private function initialValue(EggVariable $variable): int|string|null
     {
         $default = $variable->default_value;
-        $type = StartupVariable::make('variable_value')->variableRules($variable->rules)->getType();
 
-        return $type === StartupVariableType::Toggle && filled($default)
+        return $this->isToggle($variable) && filled($default)
             ? (int) filter_var($default, FILTER_VALIDATE_BOOLEAN)
             : $default;
+    }
+
+    /**
+     * A toggle holds the number 1 or 0, which the rule "string" refuses. The service checks the stored text against every rule.
+     *
+     * @return list<string>
+     */
+    private function fieldRules(?EggVariable $variable): array
+    {
+        if ($variable === null) {
+            return [];
+        }
+
+        return array_values($this->isToggle($variable) ? array_diff($variable->rules, ['string']) : $variable->rules);
+    }
+
+    /** Asks a separate field, because the one on the page would read its rules from here and never finish. */
+    private function isToggle(EggVariable $variable): bool
+    {
+        return StartupVariable::make('variable_value')->variableRules($variable->rules)->getType() === StartupVariableType::Toggle;
     }
 
     private function trustedVariable(Get $get): ?EggVariable

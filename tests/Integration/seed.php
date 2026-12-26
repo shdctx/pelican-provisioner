@@ -85,6 +85,7 @@ seed_egg('Audit Toggles', [
     ['TOGGLE_BLANK', '', true, true, ['nullable', 'boolean']],
     ['TOGGLE_LOCKED', '0', true, false, ['required', 'boolean']],
     ['CHOICE', '0', true, true, ['required', 'boolean', 'in:0,1']],
+    ['TOGGLE_STRING', '1', true, true, ['required', 'string', 'boolean']],
 ]);
 seed_egg('Audit Forbidden', [
     ['LICENSE_KEY', 'CORP-LICENSE-1234', true, false, ['required', 'string']],

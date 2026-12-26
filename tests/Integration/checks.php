@@ -598,18 +598,26 @@ check('an egg outside the list shows no variables', array_values((array) $page->
 reset_state(['allowed_eggs' => (string) $toggleEgg]);
 $page = $openCreateForm($toggleEgg, 'form-toggles');
 check('a toggle starts as its default, and a blank default or a select stays as it is', array_column((array) $page->get('data.variables'), 'variable_value', 'env_variable'), [
-    'TOGGLE_OFF' => 0, 'TOGGLE_ON' => 1, 'TOGGLE_WORD' => 0, 'TOGGLE_BLANK' => '', 'TOGGLE_LOCKED' => 0, 'CHOICE' => '0',
+    'TOGGLE_OFF' => 0, 'TOGGLE_ON' => 1, 'TOGGLE_WORD' => 0, 'TOGGLE_BLANK' => '', 'TOGGLE_LOCKED' => 0, 'CHOICE' => '0', 'TOGGLE_STRING' => 1,
 ]);
 $page->call('save');
 $server = Server::query()->where('name', 'form-toggles')->first();
 check('and what it shows is stored', $server ? stored_environment($server) : $page->errors()->toArray(), [
-    'CHOICE' => '0', 'TOGGLE_BLANK' => '', 'TOGGLE_LOCKED' => '0', 'TOGGLE_OFF' => '0', 'TOGGLE_ON' => '1', 'TOGGLE_WORD' => '0',
+    'CHOICE' => '0', 'TOGGLE_BLANK' => '', 'TOGGLE_LOCKED' => '0', 'TOGGLE_OFF' => '0', 'TOGGLE_ON' => '1', 'TOGGLE_STRING' => '1', 'TOGGLE_WORD' => '0',
 ]);
 reset_state(['allowed_eggs' => (string) $toggleEgg]);
 $page = $openCreateForm($toggleEgg, 'form-toggled');
 $page->set('data.variables.'.$rowKey($page, 'TOGGLE_OFF').'.variable_value', true)->call('save');
 $server = Server::query()->where('name', 'form-toggled')->first();
 check('a toggle switched on is stored as 1', $server ? stored_environment($server)['TOGGLE_OFF'] : null, '1');
+$storedToggle = function (string $name, bool $on) use ($openCreateForm, $rowKey, $toggleEgg): ?string {
+    $page = $openCreateForm($toggleEgg, $name);
+    $page->set('data.variables.'.$rowKey($page, 'TOGGLE_STRING').'.variable_value', $on)->call('save');
+    $server = Server::query()->where('name', $name)->first();
+
+    return $server ? stored_environment($server)['TOGGLE_STRING'] : null;
+};
+check('a toggle that also has the rule string can be switched on and off', [$storedToggle('form-string-on', true), $storedToggle('form-string-off', false)], ['1', '0']);
 
 reset_state(['allowed_eggs' => $usableEggs]);
 ResourceQuota::query()->where('user_id', $alice->id)->update(['cpu' => 0]);
