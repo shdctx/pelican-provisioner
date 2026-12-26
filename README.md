@@ -10,7 +10,7 @@ Moving quotas from the official user-creatable-servers plugin, or upgrading from
 
 Import the zip from the [releases page](https://github.com/HttpRafa/pelican-provisioner/releases), or copy this directory to `plugins/pelican-provisioner`. Then install it from the plugin list or with `php artisan p:plugin:install`.
 
-The panel finds new releases through the update manifest on that page and offers them in the plugin list. An update keeps overrides, bans, and settings. To update by copying, delete the old folder first, copy the new one, and install it again. Files that a new version removed would otherwise stay. Uninstalling drops every override and ban. Versions up to 0.3.0 are not offered updates. Upgrade them as described in [MIGRATE.md](MIGRATE.md).
+The panel finds new releases through the update manifest on that page and offers them in the plugin list. An update keeps overrides, bans, and settings. While it runs, pages can fail for a few seconds. If the plugin list shows the plugin as crashed afterwards, enable it again. To update by copying, delete the old folder first, copy the new one, and install it again. Files that a new version removed would otherwise stay. Uninstalling drops every override and ban. Versions up to 0.3.0 are not offered updates. Upgrade them as described in [MIGRATE.md](MIGRATE.md).
 
 ## Configure
 
