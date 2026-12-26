@@ -41,6 +41,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\Request;
@@ -980,6 +981,27 @@ Http::fake(function (HttpRequest $request) use (&$refusedCommits) {
     return Http::response('', $request->method() === 'POST' ? 500 : 204, ['User-Agent' => 'Pelican Wings/v1.0.0 (id:'.file_get_contents('/tmp/wings-token-id').')']);
 });
 check('and so is the cleanup of a create that the node refused', [outcome(fn () => create_server('commit', $allowedEgg)), $savedServers()], ['unknown_server_creation_error', [0, false, [0, [], 0]]]);
+// Every panel version cleans up itself when the node cannot be reached. A database server drops the open transaction of a lost connection.
+$lostConnections = 0;
+Event::listen(TransactionCommitting::class, function () use (&$lostConnections): void {
+    if ($lostConnections > 0) {
+        $lostConnections--;
+        DB::getPdo()->rollBack();
+
+        throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+    }
+});
+Http::swap(new HttpFactory(app('events')));
+Http::fake(function (HttpRequest $request) use (&$lostConnections) {
+    if ($request->method() === 'POST') {
+        $lostConnections = 1;
+
+        throw new ConnectionException('Connection refused');
+    }
+
+    return Http::response('', 204, ['User-Agent' => 'Pelican Wings/v1.0.0 (id:'.file_get_contents('/tmp/wings-token-id').')']);
+});
+check('a cleanup that loses the database connection is finished on a new one', [outcome(fn () => create_server('commit', $allowedEgg)), $lostConnections, $savedServers()], ['unknown_server_creation_error', 0, [0, false, [0, [], 0]]]);
 Http::swap(new HttpFactory(app('events')));
 
 // The database host does not exist, so only the panel's own row is removed.
