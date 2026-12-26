@@ -140,7 +140,7 @@ return [
         'nodes' => 'Nodes',
         'nodes_help' => 'The nodes this mode adds, removes, or uses instead. An empty replace list allows this user no nodes.',
         'all_eggs' => 'All eggs',
-        'all_eggs_help' => 'This user can use every egg on the panel, including eggs added later. The list above is ignored.',
+        'all_eggs_help' => 'This user can use every egg on the panel, including eggs added later. The list of eggs is not used while this is on, so it is hidden.',
         'invalid_mode' => 'Choose add, remove, or replace.',
         'invalid_allowlist' => 'Choose eggs and nodes from the list.',
         'usage_heading' => 'Currently used',
