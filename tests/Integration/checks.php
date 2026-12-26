@@ -560,6 +560,8 @@ $banPage = Livewire::actingAs($admin)->test(ManageQuotaBans::class)->call('loadT
 $liftInList = $banPage->instance()->getTable()->getAction('delete');
 check('the ban list lifts a ban with the icon of the user page', [$liftInList?->getIcon(), $liftInList?->getModalIcon()], array_fill(0, 2, $userPage->instance()->getTable()->getAction('lift')?->getIcon()));
 check('and says that the ban is lifted', [$messages(fn () => $banPage->mountTableAction('delete', $ban)->call('callMountedAction')), QuotaBan::query()->whereKey($ban->id)->exists()], [['Ban lifted'], false]);
+check('banning in the list shows the message of the user page', [$messages(fn () => $banPage->mountTableAction('create')->set('mountedActions.0.data.user_id', $alice->id)->call('callMountedAction')), QuotaBan::query()->where('user_id', $alice->id)->exists()], [['User banned'], true]);
+QuotaBan::query()->where('user_id', $alice->id)->delete();
 config()->set('pelican-provisioner', [...config('pelican-provisioner'), ...$default]);
 $userPage = Livewire::actingAs($admin)->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $bob, 'pageClass' => EditUser::class]);
 check('the user page names the default with its units', str_contains($userPage->html(), '150% CPU, 1024 MiB memory, 4096 MiB disk.'), true);
