@@ -363,17 +363,13 @@ final class ServerProvisioner
             throw new ProvisioningException(ProvisioningFailure::Variables, $this->validationDetail($exception));
         } catch (ModelNotFoundException) {
             throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
-        } catch (RequestException $exception) {
+        } catch (ConnectionException|RequestException $exception) {
             $this->removeUnfinishedServer((int) $actor->id, (int) $allocation->id);
 
             report($exception);
 
-            throw new ProvisioningException(ProvisioningFailure::Unknown);
-        } catch (ConnectionException $exception) {
-            report($exception);
-
-            // The panel has removed its server again. It also uses this exception for an answer with the wrong node token, which is no silent node.
-            throw new ProvisioningException($exception->getPrevious() instanceof NetworkExceptionInterface
+            // The panel also uses a connection exception for an answer with the wrong node token, which is no silent node.
+            throw new ProvisioningException($exception instanceof ConnectionException && $exception->getPrevious() instanceof NetworkExceptionInterface
                 ? ProvisioningFailure::NoAnswer
                 : ProvisioningFailure::Unknown);
         }
