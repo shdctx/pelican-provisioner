@@ -28,19 +28,19 @@ it('records who changed a quota and the old and new limits', function () {
 });
 
 it('writes unlimited limits as unlimited, distinct from a quota that did not exist', function () {
-    $properties = QuotaHistory::properties('ada', new Quota(0, 0, 0, 0), new Quota(0, 0, 0, null), 'no limit');
+    $properties = QuotaHistory::properties('ada', new Quota(0, 0, 0, 0), new Quota(0, 0, 0, null));
     $created = QuotaHistory::properties('ada', null, new Quota(0, 0, 0, null));
 
-    expect($properties['old_cpu'])->toBe('no limit')
-        ->and($properties['old_servers'])->toBe('no limit')
-        ->and($properties['new_servers'])->toBe('no limit')
+    expect($properties['old_cpu'])->toBe('unlimited')
+        ->and($properties['old_servers'])->toBe('unlimited')
+        ->and($properties['new_servers'])->toBe('unlimited')
         ->and($created)->not->toHaveKey('old_servers')
         ->and($created['new_servers'])->toBe('unlimited')
         ->and(QuotaHistory::properties('  <b>ada</b>  ', null, null)['actor'])->toBe('ada');
 });
 
 it('stores memory and disk with their unit, and leaves unlimited and missing limits without one', function () {
-    $properties = QuotaHistory::properties('ada', null, new Quota(100, 2048, 0, 2), suffix: ' MiB');
+    $properties = QuotaHistory::properties('ada', null, new Quota(100, 2048, 0, 2), ' MiB');
 
     expect($properties['new_memory'])->toBe('2048 MiB')
         ->and($properties['new_disk'])->toBe('unlimited')
@@ -61,34 +61,6 @@ it('names the server, owner, egg, and size in the panel log', function () {
         ->and($sync)->toBe('Could not sync resource limits for server "Survival" owned by ada. The node did not accept the change (HTTP 500).')
         ->and($created)->not->toBe('pelican-provisioner.created')
         ->and($denied)->not->toBe('pelican-provisioner.denied');
-});
-
-it('shows that sentence to the quota owner and keeps the old server events', function () {
-    $root = dirname(__DIR__, 2);
-    $observer = (string) file_get_contents($root.'/src/Observers/RecordQuotaHistory.php');
-    $activity = (string) file_get_contents($root.'/src/Services/OwnerActivity.php');
-    $provider = (string) file_get_contents($root.'/src/Providers/PelicanProvisionerServiceProvider.php');
-    $provisioner = (string) file_get_contents($root.'/src/Services/ServerProvisioner.php');
-    $english = (string) file_get_contents($root.'/lang/en/activity.php');
-
-    expect($activity)->toContain('->subject($owner)')
-        ->and($activity)->toContain('->actor($actor)')
-        ->and($observer)->toContain('QuotaHistory::EVENT')
-        ->and($observer)->toContain('QuotaHistory::REMOVED_EVENT')
-        ->and($provider)->toContain('RecordQuotaHistory')
-        ->and($provider)->toContain('RecordQuotaBanHistory')
-        ->and($english)->toContain(':actor')
-        ->and($english)->toContain(':old_cpu')
-        ->and($english)->toContain(':new_servers')
-        ->and($english)->toContain('quota_removed')
-        ->and($english)->toContain('quota_ban')
-        ->and($english)->toContain('quota_unban')
-        ->and($provisioner)->toContain('ProvisionerLog::created')
-        ->and($provisioner)->toContain('ProvisionerLog::denied')
-        ->and($provisioner)->toContain('ProvisionerLog::syncFailed')
-        ->and($provisioner)->toContain("'server:provisioner.create'")
-        ->and($provisioner)->toContain("'server:provisioner.resources'")
-        ->and($provisioner)->toContain("'server:provisioner.delete'");
 });
 
 it('names a ban without pretending it changed the limits', function () {

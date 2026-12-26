@@ -9,6 +9,18 @@ namespace PelicanProvisioner\Domain;
  */
 final class QuotaAllowlist
 {
+    /** The global rules combined with what this grant changes. */
+    public function eggsFor(DeploymentSettings $settings, ?Grant $grant): EggChoice
+    {
+        return $this->eggs(
+            $settings->allowAllEggs,
+            $settings->allowedEggIds,
+            $grant?->eggMode,
+            $grant?->allowedEggIds,
+            (bool) $grant?->allowAllEggs,
+        );
+    }
+
     /**
      * @param  list<int>  $globalEggIds
      */

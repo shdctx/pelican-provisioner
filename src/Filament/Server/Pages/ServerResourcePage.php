@@ -24,6 +24,7 @@ use PelicanProvisioner\Domain\ProvisioningFailure;
 use PelicanProvisioner\Domain\QuotaPolicy;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\QuotaAccess;
 use PelicanProvisioner\Services\ServerProvisioner;
 use PelicanProvisioner\Services\SettingsRepository;
@@ -109,8 +110,8 @@ class ServerResourcePage extends ServerFormPage
             ])
             ->components([
                 $this->resourceField('cpu', '%'),
-                $this->resourceField('memory', $this->memorySuffix()),
-                $this->resourceField('disk', $this->memorySuffix()),
+                $this->resourceField('memory', MemoryUnit::name()),
+                $this->resourceField('disk', MemoryUnit::name()),
             ]);
     }
 
@@ -275,7 +276,10 @@ class ServerResourcePage extends ServerFormPage
             });
     }
 
-    /** @return array{min: int, max: int, share: int} */
+    /**
+     * @param  'cpu'|'memory'|'disk'  $resource
+     * @return array{min: int, max: int, share: int}
+     */
     private function bounds(string $resource): array
     {
         $server = $this->getRecord();
@@ -288,25 +292,10 @@ class ServerResourcePage extends ServerFormPage
         $usage = app(UsageQuery::class)->forOwner((int) $server->owner_id, true)->without(
             new ResourceAmounts((int) $server->cpu, (int) $server->memory, (int) $server->disk),
         );
-        $limit = match ($resource) {
-            'cpu' => $quota->quota->cpu,
-            'memory' => $quota->quota->memory,
-            default => $quota->quota->disk,
-        };
-        $used = match ($resource) {
-            'cpu' => $usage->cpu,
-            'memory' => $usage->memory,
-            default => $usage->disk,
-        };
-        $unlimited = match ($resource) {
-            'cpu' => $usage->unlimitedCpuServers,
-            'memory' => $usage->unlimitedMemoryServers,
-            default => $usage->unlimitedDiskServers,
-        };
-        $current = match ($resource) {
-            'cpu' => (int) $server->cpu,
-            'memory' => (int) $server->memory,
-            default => (int) $server->disk,
+        [$limit, $used, $unlimited, $current] = match ($resource) {
+            'cpu' => [$quota->quota->cpu, $usage->cpu, $usage->unlimitedCpuServers, (int) $server->cpu],
+            'memory' => [$quota->quota->memory, $usage->memory, $usage->unlimitedMemoryServers, (int) $server->memory],
+            'disk' => [$quota->quota->disk, $usage->disk, $usage->unlimitedDiskServers, (int) $server->disk],
         };
 
         $policy = app(QuotaPolicy::class);
@@ -319,10 +308,5 @@ class ServerResourcePage extends ServerFormPage
         }
 
         return ['min' => 1, 'max' => $maximum, 'share' => $share];
-    }
-
-    private function memorySuffix(): string
-    {
-        return config('panel.use_binary_prefix') ? 'MiB' : 'MB';
     }
 }

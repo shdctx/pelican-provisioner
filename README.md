@@ -78,6 +78,10 @@ composer check
 sh tests/Integration/run.sh
 ```
 
+- `src/Domain` holds the rules in plain PHP, without the panel, Laravel, or Filament. `src/Services` connects them to the panel, and `src/Filament` holds the pages.
+- The browser can submit anything, so `ServerProvisioner` checks every rule again. `EligibleNodes` and `QuotaAllowlist::eggsFor()` decide which nodes and eggs a user may use, for the forms and for that check.
+- A released migration is never edited. Add a new one instead.
+
 ## Release
 
 `plugin.json` on main says `0.0.0-nightly`. Tag the commit on main and push the tag:

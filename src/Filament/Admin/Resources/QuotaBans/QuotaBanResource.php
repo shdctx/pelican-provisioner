@@ -174,9 +174,4 @@ class QuotaBanResource extends Resource
             'index' => ManageQuotaBans::route('/'),
         ];
     }
-
-    public static function selectableUsers(Builder $query): Builder
-    {
-        return AdminAudience::selectableUsers($query);
-    }
 }

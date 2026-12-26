@@ -9,7 +9,13 @@ namespace PelicanProvisioner\Domain;
  */
 final class ServerHistory
 {
-    public const array SIZE_EVENTS = ['server:provisioner.create', 'server:provisioner.resources'];
+    public const string CREATE_EVENT = 'server:provisioner.create';
+
+    public const string RESIZE_EVENT = 'server:provisioner.resources';
+
+    public const string DELETE_EVENT = 'server:provisioner.delete';
+
+    public const array SIZE_EVENTS = [self::CREATE_EVENT, self::RESIZE_EVENT];
 
     /**
      * @param  array<array-key, mixed>  $properties

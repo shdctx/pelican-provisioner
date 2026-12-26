@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
-use PelicanProvisioner\Domain\EggAllowlist;
+use PelicanProvisioner\Domain\EggChoice;
 use PelicanProvisioner\Domain\EggVariableDefinition;
 use PelicanProvisioner\Domain\EnvironmentBuilder;
 use PelicanProvisioner\Domain\InvalidEnvironmentException;
 use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\InvalidServerNameException;
+use PelicanProvisioner\Domain\Quota;
+use PelicanProvisioner\Domain\QuotaPolicy;
+use PelicanProvisioner\Domain\QuotaViolationException;
 use PelicanProvisioner\Domain\ResourceAmountParser;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Domain\ServerName;
@@ -28,6 +31,17 @@ it('parses aggregate decimals and fails closed on garbage', function () {
     expect($usage->cpu)->toBe(150)
         ->and($usage->unlimitedMemoryServers)->toBe(1)
         ->and(UsageFactory::fromAggregate(['cpu' => 'nope'])->cpu)->toBe(ResourceAmounts::STORED_MAX + 1);
+});
+
+it('counts a missing aggregate column as used up, not as unused', function () {
+    $row = ['cpu' => 1, 'memory' => 1, 'disk' => 1, 'servers' => 1, 'unlimited_cpu' => 0, 'unlimited_memory' => 0, 'unlimited_disk' => 0];
+    $quota = new Quota(100, 100, 100, 5);
+
+    (new QuotaPolicy())->assertCanCreate($quota, UsageFactory::fromAggregate($row), new ResourceAmounts(1, 1, 1));
+
+    foreach (array_keys($row) as $column) {
+        expect(fn () => (new QuotaPolicy())->assertCanCreate($quota, UsageFactory::fromAggregate(array_diff_key($row, [$column => true])), new ResourceAmounts(1, 1, 1)))->toThrow(QuotaViolationException::class);
+    }
 });
 
 it('parses only canonical resource integers', function () {
@@ -56,13 +70,11 @@ it('rejects names that hide or reorder what they appear to say', function () {
 });
 
 it('allows no egg unless it is listed or every egg is explicitly allowed', function () {
-    $allowlist = new EggAllowlist();
-
-    expect($allowlist->permits(4, [], false))->toBeFalse()
-        ->and($allowlist->permits(4, [4, 8], false))->toBeTrue()
-        ->and($allowlist->permits(5, [4, 8], false))->toBeFalse()
-        ->and($allowlist->permits(4, [], true))->toBeTrue()
-        ->and($allowlist->permits(0, [], true))->toBeFalse();
+    expect((new EggChoice(false, []))->permits(4))->toBeFalse()
+        ->and((new EggChoice(false, [4, 8]))->permits(4))->toBeTrue()
+        ->and((new EggChoice(false, [4, 8]))->permits(5))->toBeFalse()
+        ->and((new EggChoice(true, []))->permits(4))->toBeTrue()
+        ->and((new EggChoice(true, []))->permits(0))->toBeFalse();
 });
 
 it('keeps hidden and locked egg variables on their defaults', function () {

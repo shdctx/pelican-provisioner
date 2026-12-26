@@ -28,13 +28,11 @@ use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentView;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use PelicanProvisioner\Domain\AccessMode;
-use PelicanProvisioner\Domain\DeploymentSettings;
 use PelicanProvisioner\Domain\Grant;
 use PelicanProvisioner\Domain\InvalidResourceAmountException;
 use PelicanProvisioner\Domain\PositiveId;
@@ -45,6 +43,8 @@ use PelicanProvisioner\Domain\QuotaPolicy;
 use PelicanProvisioner\Domain\ResourceAmountParser;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
+use PelicanProvisioner\Services\EligibleNodes;
+use PelicanProvisioner\Services\MemoryUnit;
 use PelicanProvisioner\Services\QuotaAccess;
 use PelicanProvisioner\Services\ServerProvisioner;
 use PelicanProvisioner\Services\SettingsRepository;
@@ -172,8 +172,8 @@ class CreateServerPage extends Page
                         ->columns(3)
                         ->schema([
                             $this->resourceField('cpu', 'cpu', '%'),
-                            $this->resourceField('memory', 'memory', $this->memorySuffix()),
-                            $this->resourceField('disk', 'disk', $this->memorySuffix()),
+                            $this->resourceField('memory', 'memory', MemoryUnit::name()),
+                            $this->resourceField('disk', 'disk', MemoryUnit::name()),
                             Select::make('node_id')
                                 ->label(trans('pelican-provisioner::strings.node'))
                                 ->prefixIcon('tabler-server-2')
@@ -309,7 +309,10 @@ class CreateServerPage extends Page
             ->hint(fn ($state): string => $this->hint($name, $state));
     }
 
-    /** @return array{min: int, max: int} */
+    /**
+     * @param  'cpu'|'memory'|'disk'  $resource
+     * @return array{min: int, max: int}
+     */
     private function bounds(string $resource): array
     {
         $quota = $this->quota();
@@ -320,22 +323,12 @@ class CreateServerPage extends Page
         }
 
         $usage = app(UsageQuery::class)->forOwner((int) $actor->id);
-        $limit = match ($resource) {
-            'cpu' => $quota->quota->cpu,
-            'memory' => $quota->quota->memory,
-            default => $quota->quota->disk,
+        [$limit, $used, $unlimited] = match ($resource) {
+            'cpu' => [$quota->quota->cpu, $usage->cpu, $usage->unlimitedCpuServers],
+            'memory' => [$quota->quota->memory, $usage->memory, $usage->unlimitedMemoryServers],
+            'disk' => [$quota->quota->disk, $usage->disk, $usage->unlimitedDiskServers],
         };
-        $used = match ($resource) {
-            'cpu' => $usage->cpu,
-            'memory' => $usage->memory,
-            default => $usage->disk,
-        };
-        $unlimited = match ($resource) {
-            'cpu' => $usage->unlimitedCpuServers,
-            'memory' => $usage->unlimitedMemoryServers,
-            default => $usage->unlimitedDiskServers,
-        };
-        $maximum = app(QuotaPolicy::class)->maximum((int) $limit, $used, $unlimited);
+        $maximum = app(QuotaPolicy::class)->maximum($limit, $used, $unlimited);
 
         if ($maximum === null) {
             return ['min' => 0, 'max' => ResourceAmounts::ABSOLUTE_MAX];
@@ -359,7 +352,7 @@ class CreateServerPage extends Page
         $typed = is_numeric($state) ? (int) $state : 0;
 
         return trans('pelican-provisioner::strings.widget.remaining', [
-            'amount' => max(0, $bounds['max'] - $typed).($resource === 'cpu' ? '%' : ' '.$this->memorySuffix()),
+            'amount' => max(0, $bounds['max'] - $typed).($resource === 'cpu' ? '%' : ' '.MemoryUnit::name()),
         ]);
     }
 
@@ -379,13 +372,7 @@ class CreateServerPage extends Page
 
         $settings = app(SettingsRepository::class)->current();
         $quota = $this->quota();
-        $choice = (new QuotaAllowlist())->eggs(
-            $settings->allowAllEggs,
-            $settings->allowedEggIds,
-            $quota?->eggMode,
-            $quota?->allowedEggIds,
-            (bool) $quota?->allowAllEggs,
-        );
+        $choice = (new QuotaAllowlist())->eggsFor($settings, $quota);
 
         if (!$settings->createUsable || (!$choice->allowAll && $choice->ids === [])) {
             $this->eggOptionCache = [];
@@ -497,44 +484,12 @@ class CreateServerPage extends Page
             return [];
         }
 
-        $this->nodeCache ??= $this->allowedNodes($quota, $settings);
+        $this->nodeCache ??= app(EligibleNodes::class)->choices($quota, $settings);
 
         return $this->nodeCache
-            ->filter(fn (Node $node): bool => $node->isViable($requested->memory, $requested->disk, $requested->cpu))
+            ->filter(fn (Node $node): bool => EligibleNodes::hasRoom($node, $requested))
             ->pluck('name', 'id')
             ->all();
-    }
-
-    /** @return Collection<int, Node> The nodes this user may choose, with or without room, and what their servers already take. */
-    private function allowedNodes(Grant $quota, DeploymentSettings $settings): Collection
-    {
-        $allowlist = new QuotaAllowlist();
-        $selected = QuotaAllowlist::ids($quota->allowedNodeIds);
-        $nodes = Node::query()
-            ->withSum('servers', 'memory')
-            ->withSum('servers', 'disk')
-            ->withSum('servers', 'cpu')
-            ->where('maintenance_mode', false)
-            ->where(fn (Builder $query): Builder => AccessMode::parse($quota->nodeMode) === AccessMode::Overwrite
-                ? $query->whereIn('id', $selected)
-                : $query->where('public', true)->orWhereIn('id', $selected))
-            ->orderBy('name')
-            ->get();
-
-        // A node without servers has no sum, and isViable() would then query each of its three sums again.
-        foreach ($nodes as $node) {
-            $node->servers_sum_memory ??= 0;
-            $node->servers_sum_disk ??= 0;
-            $node->servers_sum_cpu ??= 0;
-        }
-
-        $tagged = $nodes
-            ->filter(fn (Node $node): bool => $node->public && $allowlist->tagsAllow($settings->tags, (array) $node->tags))
-            ->map(fn (Node $node): int => (int) $node->id)
-            ->values()
-            ->all();
-
-        return $nodes->whereIn('id', $allowlist->nodes($tagged, $quota->nodeMode, $selected));
     }
 
     /** The node list is also empty while a size is missing or invalid. That field then has its own message. */
@@ -583,10 +538,5 @@ class CreateServerPage extends Page
         }
 
         return app(QuotaAccess::class)->grant((int) $actor->id);
-    }
-
-    private function memorySuffix(): string
-    {
-        return config('panel.use_binary_prefix') ? 'MiB' : 'MB';
     }
 }

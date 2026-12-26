@@ -16,7 +16,6 @@ use App\Models\Server;
 use App\Models\User;
 use App\Repositories\Daemon\DaemonServerRepository;
 use App\Services\Deployment\AllocationSelectionService;
-use App\Services\Deployment\FindViableNodesService;
 use App\Services\Servers\ServerCreationService;
 use App\Services\Servers\ServerDeletionService;
 use App\Services\Servers\VariableValidatorService;
@@ -29,9 +28,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use PelicanProvisioner\Domain\AccessMode;
 use PelicanProvisioner\Domain\DeploymentSettings;
-use PelicanProvisioner\Domain\EggAllowlist;
 use PelicanProvisioner\Domain\EggVariableDefinition;
 use PelicanProvisioner\Domain\EnvironmentBuilder;
 use PelicanProvisioner\Domain\Grant;
@@ -47,6 +44,7 @@ use PelicanProvisioner\Domain\QuotaPolicy;
 use PelicanProvisioner\Domain\QuotaViolationException;
 use PelicanProvisioner\Domain\ResourceAmountParser;
 use PelicanProvisioner\Domain\ResourceAmounts;
+use PelicanProvisioner\Domain\ServerHistory;
 use PelicanProvisioner\Domain\ServerName;
 use PelicanProvisioner\Domain\SubmittedVariables;
 use Psr\Http\Client\NetworkExceptionInterface;
@@ -72,7 +70,7 @@ final class ServerProvisioner
         private readonly ServerCreationService $creation,
         private readonly ServerDeletionService $deletion,
         private readonly VariableValidatorService $validator,
-        private readonly FindViableNodesService $nodes,
+        private readonly EligibleNodes $nodes,
         private readonly AllocationSelectionService $allocations,
         private readonly UsageQuery $usage,
         private readonly UserLock $lock,
@@ -81,7 +79,6 @@ final class ServerProvisioner
         private readonly QuotaPolicy $policy,
         private readonly QuotaAccess $access,
         private readonly EnvironmentBuilder $environment,
-        private readonly EggAllowlist $eggs,
         private readonly QuotaAllowlist $allowlist,
     ) {}
 
@@ -175,7 +172,7 @@ final class ServerProvisioner
 
         $this->usage->forget((int) $actor->id);
         $server->refresh();
-        $this->audit($server, 'server:provisioner.resources', [
+        $this->audit($server, ServerHistory::RESIZE_EVENT, [
             'old_cpu' => $before->cpu,
             'old_memory' => $before->memory,
             'old_disk' => $before->disk,
@@ -264,7 +261,7 @@ final class ServerProvisioner
             throw new ProvisioningException(ProvisioningFailure::Unknown);
         }
 
-        $this->audit($server, 'server:provisioner.delete', $properties);
+        $this->audit($server, ServerHistory::DELETE_EVENT, $properties);
     }
 
     private function createWhileLocked(User $actor, mixed $name, mixed $eggId, mixed $cpu, mixed $memory, mixed $disk, mixed $variables, mixed $nodeId): Server
@@ -294,15 +291,9 @@ final class ServerProvisioner
         }
 
         $grant = $decision->grant;
-        $eggChoice = $this->allowlist->eggs(
-            $settings->allowAllEggs,
-            $settings->allowedEggIds,
-            $grant->eggMode,
-            $grant->allowedEggIds,
-            $grant->allowAllEggs,
-        );
+        $eggChoice = $this->allowlist->eggsFor($settings, $grant);
 
-        if ($resolvedEggId === null || !$this->eggs->permits($resolvedEggId, $eggChoice->ids, $eggChoice->allowAll, $eggChoice->excludedIds)) {
+        if ($resolvedEggId === null || !$eggChoice->permits($resolvedEggId)) {
             $this->logDenied($actor, null, 'create', 'egg_not_allowed');
 
             throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
@@ -376,7 +367,7 @@ final class ServerProvisioner
         }
 
         $this->applySubdomainLimit($server, $settings);
-        $this->audit($server, 'server:provisioner.create', [
+        $this->audit($server, ServerHistory::CREATE_EVENT, [
             'egg_id' => (int) $egg->id,
             'cpu' => $requested->cpu,
             'memory' => $requested->memory,
@@ -390,7 +381,7 @@ final class ServerProvisioner
             $requested->cpu,
             $requested->memory,
             $requested->disk,
-            config('panel.use_binary_prefix') ? ' MiB' : ' MB',
+            ' '.MemoryUnit::name(),
         ), [
             'server_id' => $server->id,
             'user_id' => $actor->id,
@@ -450,9 +441,7 @@ final class ServerProvisioner
 
     private function chooseAllocation(User $actor, ResourceAmounts $requested, DeploymentSettings $settings, Grant $grant, mixed $submittedNode): Allocation
     {
-        $resolved = AccessMode::parse($grant->nodeMode) === null
-            ? $this->automaticNodeIds($requested, $settings)
-            : $this->submittedNodeIds($requested, $settings, $grant, PositiveId::parse($submittedNode));
+        $resolved = $this->nodes->forCreate($grant, $settings, $requested, $submittedNode);
         $placement = $this->allowlist->placement($submittedNode, $resolved, $grant->nodeMode);
 
         if ($placement->rejected) {
@@ -490,42 +479,6 @@ final class ServerProvisioner
         if ($server instanceof Server) {
             $this->deletion->withForce()->handle($server);
         }
-    }
-
-    /**
-     * Only the submitted node is checked. This runs under the placement lock, so checking every allowed node would hold up all other users. The rules for a tagged node are those of FindViableNodesService, which cannot check a single one.
-     *
-     * @return list<int>
-     */
-    private function submittedNodeIds(ResourceAmounts $requested, DeploymentSettings $settings, Grant $grant, ?int $nodeId): array
-    {
-        $node = Node::query()->whereKey($nodeId)->where('maintenance_mode', false)->first();
-
-        if (!$node instanceof Node || !$node->isViable($requested->memory, $requested->disk, $requested->cpu)) {
-            return [];
-        }
-
-        $tagged = $node->public && $this->allowlist->tagsAllow($settings->tags, (array) $node->tags);
-
-        return $this->allowlist->nodes($tagged ? [(int) $node->id] : [], $grant->nodeMode, $grant->allowedNodeIds);
-    }
-
-    /**
-     * The panel's node selection ignores maintenance. A server placed there could not be resized or deleted by its owner until it ends.
-     *
-     * @return list<int>
-     */
-    private function automaticNodeIds(ResourceAmounts $requested, DeploymentSettings $settings): array
-    {
-        $viable = $this->nodes->handle($requested->memory, $requested->disk, $requested->cpu, $settings->tags);
-
-        return Node::query()
-            ->whereIn('id', $viable->pluck('id')->all())
-            ->where('maintenance_mode', false)
-            ->pluck('id')
-            ->map(fn (mixed $id): int => (int) $id)
-            ->values()
-            ->all();
     }
 
     private function assertNodeHasRoom(Server $server, ResourceAmounts $growth): void

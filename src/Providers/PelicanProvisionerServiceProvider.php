@@ -26,9 +26,9 @@ use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
 use PelicanProvisioner\Filament\Components\Actions\CreateServerAction;
 use PelicanProvisioner\Models\QuotaBan;
 use PelicanProvisioner\Models\ResourceQuota;
+use PelicanProvisioner\Observers\FormatProvisionerHistory;
 use PelicanProvisioner\Observers\RecordQuotaBanHistory;
 use PelicanProvisioner\Observers\RecordQuotaHistory;
-use PelicanProvisioner\Observers\TranslateQuotaHistory;
 use PelicanProvisioner\Policies\QuotaBanPolicy;
 use PelicanProvisioner\Policies\ResourceQuotaPolicy;
 use PelicanProvisioner\Services\PlacementLock;
@@ -84,11 +84,11 @@ class PelicanProvisionerServiceProvider extends ServiceProvider
 
         ResourceQuota::observe(RecordQuotaHistory::class);
         QuotaBan::observe(RecordQuotaBanHistory::class);
-        ActivityLog::observe(TranslateQuotaHistory::class);
-        $this->registerQuotaHistoryTranslations();
+        ActivityLog::observe(FormatProvisionerHistory::class);
+        $this->registerActivityTranslations();
     }
 
-    private function registerQuotaHistoryTranslations(): void
+    private function registerActivityTranslations(): void
     {
         $translator = $this->app->make('translator');
 
