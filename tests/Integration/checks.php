@@ -265,7 +265,7 @@ $chosenNodeError = fn (int $node, ?int $memory, bool $maintenance = false): ?str
     ->set('data.memory', $memory)
     ->call('save')
     ->errors()->toArray()['data.node_id'][0] ?? null;
-check('the form says when the chosen node has no room for a larger size', $chosenNodeError($publicNode, 50000), 'This node has no room for that size. Choose a smaller value or ask an administrator.');
+check('the form says when the chosen node has no room for a larger size', $chosenNodeError($publicNode, 50000), 'This node has no room for that size. Choose a smaller value or another node, or ask an administrator.');
 check('but does not blame the room when a size is missing, the node went into maintenance or was never offered', [
     $chosenNodeError($publicNode, null),
     $chosenNodeError($publicNode, 64, maintenance: true),

@@ -185,7 +185,7 @@ class CreateServerPage extends Page
                                         ? trans('pelican-provisioner::strings.notifications.no_viable_node_found')
                                         : null,
                                     'in' => fn (Get $get, mixed $state): ?string => $this->chosenNodeIsFull($state, $get('cpu'), $get('memory'), $get('disk'))
-                                        ? trans('pelican-provisioner::strings.notifications.node_full')
+                                        ? trans('pelican-provisioner::strings.notifications.chosen_node_full')
                                         : null,
                                 ])
                                 // The list keeps the text for no options it was first drawn with, so it cannot give the reason itself.
