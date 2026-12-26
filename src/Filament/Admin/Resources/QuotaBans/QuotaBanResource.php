@@ -36,7 +36,7 @@ class QuotaBanResource extends Resource
 
     public static function canAccess(): bool
     {
-        return PelicanProvisionerServiceProvider::isLoaded() && parent::canAccess();
+        return app()->providerIsLoaded(PelicanProvisionerServiceProvider::class) && parent::canAccess();
     }
 
     /** A link to a route that is missing, because the routes were cached while the plugin was disabled, would take every page with this menu down. */

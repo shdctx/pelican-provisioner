@@ -31,7 +31,9 @@ final class QuotaAccess
 
     public function decision(int $userId, bool $lock = false, bool $fresh = false): AccessDecision
     {
-        if (!PelicanProvisionerServiceProvider::isLoaded()) {
+        // The panel's component cache keeps this plugin's pages reachable after the plugin was disabled, until the panel starts again. A disabled plugin is still autoloaded, but its provider is not registered.
+        // Asked here and not in the provider: right after an update PHP can still hold the old provider, without a new method.
+        if (!app()->providerIsLoaded(PelicanProvisionerServiceProvider::class)) {
             return AccessDecision::deny('plugin_disabled');
         }
 

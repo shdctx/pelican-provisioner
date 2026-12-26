@@ -88,14 +88,6 @@ class PelicanProvisionerServiceProvider extends ServiceProvider
         $this->registerQuotaHistoryTranslations();
     }
 
-    /**
-     * The panel's component cache keeps this plugin's pages reachable after the plugin was disabled, until the panel starts again. A disabled plugin is still autoloaded, but its provider is not registered.
-     */
-    public static function isLoaded(): bool
-    {
-        return app()->providerIsLoaded(self::class);
-    }
-
     private function registerQuotaHistoryTranslations(): void
     {
         $translator = $this->app->make('translator');
