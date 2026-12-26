@@ -605,7 +605,7 @@ check('and says nothing when only an unlimited quota is affected', [str_contains
 
 section('Quota history for the owner');
 
-reset_state();
+reset_state($default);
 as_user('admin');
 $bobQuota = ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 100, 'memory' => 1024, 'disk' => 2048, 'server_limit' => 1]);
 $bobQuota->forceFill(['cpu' => 150])->save();
@@ -617,6 +617,22 @@ check('and a translated sentence with units', $entries->last()?->getLabel(), '<b
 $bobQuota->delete();
 check('deleting the override adds its own entry', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_removed')->count(), 1);
 check('and leaves the edit entries in place', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota')->count(), 2);
+config()->set('pelican-provisioner', $defaultSettings);
+ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 100, 'memory' => 1024, 'disk' => 0, 'server_limit' => 1])->delete();
+$labels = fn (): array => User::query()->findOrFail($bob->id)->activity()->latest('activity_logs.id')->limit(2)->get()->reverse()->map(fn (ActivityLog $entry): string => $entry->getLabel())->values()->all();
+check('without a default the entries say that the account had no quota and has none now', $labels(), [
+    '<b>admin</b> gave this account a quota of 100% CPU, 1024 MiB memory, unlimited disk, server limit 1. It had no quota before.',
+    '<b>admin</b> removed the quota override. It was 100% CPU, 1024 MiB memory, unlimited disk, server limit 1. The account has no quota now.',
+]);
+$none = fn (string $side): array => [$side.'_cpu' => '—', $side.'_memory' => '—', $side.'_disk' => '—', $side.'_servers' => '—'];
+$some = fn (string $side): array => [$side.'_cpu' => '100%', $side.'_memory' => '1024', $side.'_disk' => 'unlimited', $side.'_servers' => '1'];
+foreach (['user:provisioner.quota' => [...$none('old'), ...$some('new')], 'user:provisioner.quota_removed' => [...$some('old'), ...$none('new')]] as $event => $properties) {
+    ActivityLog::query()->create(['event' => $event, 'ip' => '127.0.0.1', 'properties' => ['actor' => 'admin', ...$properties]])->subjects()->create(['subject_type' => $bob->getMorphClass(), 'subject_id' => $bob->id]);
+}
+check('and so do entries that version 0.5.0 stored with dashes', $labels(), [
+    '<b>admin</b> gave this account a quota of 100% CPU, 1024 memory, unlimited disk, server limit 1. It had no quota before.',
+    '<b>admin</b> removed the quota override. It was 100% CPU, 1024 memory, unlimited disk, server limit 1. The account has no quota now.',
+]);
 $bansBefore = User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_ban')->count();
 $ban = QuotaBan::query()->create(['user_id' => $bob->id]);
 check('the owner sees the ban', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_ban')->count(), $bansBefore + 1);
@@ -628,7 +644,7 @@ $read = function (string $event, string $property): array {
     return [$entry->properties->get($property), str_contains($entry->getLabel(), (string) $entry->properties->get($property)), $entry->isDirty()];
 };
 $bobQuota = ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 0, 'memory' => 1, 'disk' => 1, 'server_limit' => 1, 'egg_mode' => 'negative', 'allowed_egg_ids' => [$forbiddenEgg]]);
-check('an unlimited size reads as a word', $read('user:provisioner.quota', 'new_cpu'), ['unlimited', true, false]);
+check('an unlimited size reads as a word', $read('user:provisioner.quota_added', 'new_cpu'), ['unlimited', true, false]);
 check('access rules read as words too', $read('user:provisioner.quota_access', 'eggs'), ['Remove from the global list (1)', true, false]);
 $stored = fn (string $event): array => (array) json_decode((string) DB::table('activity_logs')->where('event', $event)->latest('id')->value('properties'), true);
 $storedAccess = function (array $rules) use ($bobQuota, $stored): array {
@@ -637,7 +653,7 @@ $storedAccess = function (array $rules) use ($bobQuota, $stored): array {
     return array_values(array_intersect_key($stored('user:provisioner.quota_access'), ['eggs' => true, 'nodes' => true]));
 };
 check('an entry stores the words it shows, so the activity search of the panel finds them', [
-    $stored('user:provisioner.quota')['new_cpu'] ?? null,
+    $stored('user:provisioner.quota_added')['new_cpu'] ?? null,
     $storedAccess(['node_mode' => 'additive', 'allowed_node_ids' => [$publicNode, $privateNode]]),
     $storedAccess(['egg_mode' => 'overwrite', 'allow_all_eggs' => true, 'node_mode' => null]),
     $storedAccess(['allow_all_eggs' => false, 'node_mode' => 'overwrite', 'allowed_node_ids' => []]),
@@ -652,7 +668,7 @@ check('an entry from an older version still shows its text', $read('user:provisi
 $bobQuota->delete();
 auth()->forgetUser();
 ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 1, 'memory' => 1, 'disk' => 1, 'server_limit' => 1])->delete();
-check('a change without a signed-in user is credited to the system', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota')->latest('id')->first()?->properties?->get('actor'), 'system');
+check('a change without a signed-in user is credited to the system', User::query()->findOrFail($bob->id)->activity()->where('event', 'user:provisioner.quota_added')->latest('id')->first()?->properties?->get('actor'), 'system');
 reset_state();
 
 section('Audit trail');

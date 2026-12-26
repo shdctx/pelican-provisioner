@@ -6,23 +6,38 @@ namespace PelicanProvisioner\Observers;
 
 use App\Models\ActivityLog;
 use Illuminate\Support\Collection;
+use PelicanProvisioner\Domain\QuotaHistory;
 use PelicanProvisioner\Domain\ServerHistory;
 
 /**
- * Adds the units to the sizes in a server entry. The panel only fills stored values into the translated sentence, so this happens when the entry is loaded. The stored row does not change.
+ * Adds the units to the sizes in a server entry, and gives a quota entry from an older version the sentence for an account without a quota. The panel picks the sentence by the event and only fills in stored values, so this happens when the entry is loaded. The stored row does not change.
  */
 class TranslateQuotaHistory
 {
     public function retrieved(ActivityLog $entry): void
     {
-        // The client API reads the same properties, and a script there expects the plain number.
-        if (!in_array($entry->getAttributes()['event'] ?? null, ServerHistory::SIZE_EVENTS, true) || request()->is('api/*')) {
+        $event = $entry->getAttributes()['event'] ?? null;
+        $server = in_array($event, ServerHistory::SIZE_EVENTS, true);
+
+        if (!$server && !in_array($event, [QuotaHistory::EVENT, QuotaHistory::REMOVED_EVENT], true)) {
+            return;
+        }
+
+        // The client API reads the same entry, and a script there expects the plain number and the stored event.
+        if (request()->is('api/*')) {
             return;
         }
 
         $properties = $entry->properties;
 
         if (!$properties instanceof Collection) {
+            return;
+        }
+
+        if (!$server) {
+            $entry->event = QuotaHistory::readableEvent($event, $properties->all());
+            $entry->syncOriginalAttribute('event');
+
             return;
         }
 

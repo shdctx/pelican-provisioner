@@ -15,7 +15,7 @@ it('records who changed a quota and the old and new limits', function () {
 
     expect(QuotaHistory::EVENT)->toBe('user:provisioner.quota')
         ->and($created['actor'])->toBe('ada')
-        ->and($created['old_cpu'])->toBe('—')
+        ->and($created)->not->toHaveKey('old_cpu')
         ->and($created['new_cpu'])->toBe('unlimited')
         ->and($created['new_memory'])->toBe('2048')
         ->and($created['new_servers'])->toBe('2')
@@ -23,7 +23,7 @@ it('records who changed a quota and the old and new limits', function () {
         ->and($updated['new_cpu'])->toBe('200%')
         ->and($updated['old_servers'])->toBe('1')
         ->and($updated['new_servers'])->toBe('unlimited')
-        ->and($deleted['new_disk'])->toBe('—')
+        ->and($deleted)->not->toHaveKey('new_disk')
         ->and($deleted['old_disk'])->toBe('2048');
 });
 
@@ -34,7 +34,7 @@ it('writes unlimited limits as unlimited, distinct from a quota that did not exi
     expect($properties['old_cpu'])->toBe('no limit')
         ->and($properties['old_servers'])->toBe('no limit')
         ->and($properties['new_servers'])->toBe('no limit')
-        ->and($created['old_servers'])->toBe('—')
+        ->and($created)->not->toHaveKey('old_servers')
         ->and($created['new_servers'])->toBe('unlimited')
         ->and(QuotaHistory::properties('  <b>ada</b>  ', null, null)['actor'])->toBe('ada');
 });
@@ -44,7 +44,7 @@ it('stores memory and disk with their unit, and leaves unlimited and missing lim
 
     expect($properties['new_memory'])->toBe('2048 MiB')
         ->and($properties['new_disk'])->toBe('unlimited')
-        ->and($properties['old_memory'])->toBe('—')
+        ->and($properties)->not->toHaveKey('old_memory')
         ->and($properties['new_cpu'])->toBe('100%')
         ->and($properties['new_servers'])->toBe('2');
 });
@@ -97,6 +97,18 @@ it('names a ban without pretending it changed the limits', function () {
         ->and(QuotaHistory::UNBAN_EVENT)->toBe('user:provisioner.quota_unban')
         ->and(QuotaHistory::REMOVED_EVENT)->toBe('user:provisioner.quota_removed')
         ->and(QuotaHistory::notice('  <b>ada</b> '))->toBe(['actor' => 'ada']);
+});
+
+it('has its own event when the account had no quota before or has none after', function () {
+    $dashes = ['old_cpu' => '—', 'new_cpu' => '100%'];
+
+    expect(QuotaHistory::limitsEvent(QuotaHistory::EVENT, false, true))->toBe('user:provisioner.quota_added')
+        ->and(QuotaHistory::limitsEvent(QuotaHistory::REMOVED_EVENT, true, false))->toBe('user:provisioner.quota_cleared')
+        ->and(QuotaHistory::limitsEvent(QuotaHistory::EVENT, true, true))->toBe(QuotaHistory::EVENT)
+        ->and(QuotaHistory::readableEvent(QuotaHistory::EVENT, $dashes))->toBe(QuotaHistory::ADDED_EVENT)
+        ->and(QuotaHistory::readableEvent(QuotaHistory::REMOVED_EVENT, ['old_cpu' => '100%', 'new_cpu' => '—']))->toBe(QuotaHistory::CLEARED_EVENT)
+        ->and(QuotaHistory::readableEvent(QuotaHistory::EVENT, ['old_cpu' => '100%', 'new_cpu' => '—']))->toBe(QuotaHistory::CLEARED_EVENT)
+        ->and(QuotaHistory::readableEvent(QuotaHistory::REMOVED_EVENT, ['old_cpu' => '100%', 'new_cpu' => '200%']))->toBe(QuotaHistory::REMOVED_EVENT);
 });
 
 it('describes an access change with its own event and fields', function () {

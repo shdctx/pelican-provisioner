@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace PelicanProvisioner\Domain;
 
 /**
- * The activity entry for a quota change. The actor is named in the sentence, and the missing side of a create or delete is a dash so it is not stored as zero. A limit of 0, and a server limit that is empty, mean unlimited and are written that way, because "0% CPU" or "— servers" would read as none or as a missing quota.
+ * The activity entry for a quota change. The actor is named in the sentence. When the account had no quota before, or has none after, that side is left out and the entry gets its own event with a sentence that says so. A limit of 0, and a server limit that is empty, mean unlimited and are written that way, because "0% CPU" would read as none.
  */
 final class QuotaHistory
 {
     public const string EVENT = 'user:provisioner.quota';
 
+    /** A quota for an account that had none, because no default was saved. */
+    public const string ADDED_EVENT = 'user:provisioner.quota_added';
+
     public const string REMOVED_EVENT = 'user:provisioner.quota_removed';
+
+    /** A removed override that leaves the account without a quota. */
+    public const string CLEARED_EVENT = 'user:provisioner.quota_cleared';
 
     public const string ACCESS_EVENT = 'user:provisioner.quota_access';
 
@@ -25,6 +31,25 @@ final class QuotaHistory
     /** Changing one of these writes an access entry, because it decides which eggs and nodes the owner may use. */
     public const array ACCESS_FIELDS = ['egg_mode', 'node_mode', 'allow_all_eggs', 'allowed_egg_ids', 'allowed_node_ids'];
 
+    public static function limitsEvent(string $event, bool $before, bool $after): string
+    {
+        return match (true) {
+            !$after => self::CLEARED_EVENT,
+            !$before => self::ADDED_EVENT,
+            default => $event,
+        };
+    }
+
+    /**
+     * The event whose sentence fits an entry from version 0.5.0 or older. Those stored a dash for every limit of a quota that did not exist.
+     *
+     * @param  array<array-key, mixed>  $properties
+     */
+    public static function readableEvent(string $event, array $properties): string
+    {
+        return self::limitsEvent($event, ($properties['old_cpu'] ?? null) !== '—', ($properties['new_cpu'] ?? null) !== '—');
+    }
+
     /**
      * @return array<string, string>
      */
@@ -32,14 +57,23 @@ final class QuotaHistory
     {
         return [
             'actor' => self::actor($actor),
-            'old_cpu' => self::figure($before, $before?->cpu, $unlimited, '%'),
-            'old_memory' => self::figure($before, $before?->memory, $unlimited, $suffix),
-            'old_disk' => self::figure($before, $before?->disk, $unlimited, $suffix),
-            'old_servers' => self::figure($before, $before?->serverLimit, $unlimited),
-            'new_cpu' => self::figure($after, $after?->cpu, $unlimited, '%'),
-            'new_memory' => self::figure($after, $after?->memory, $unlimited, $suffix),
-            'new_disk' => self::figure($after, $after?->disk, $unlimited, $suffix),
-            'new_servers' => self::figure($after, $after?->serverLimit, $unlimited),
+            ...self::limits('old', $before, $unlimited, $suffix),
+            ...self::limits('new', $after, $unlimited, $suffix),
+        ];
+    }
+
+    /** @return array<string, string> */
+    private static function limits(string $side, ?Quota $quota, string $unlimited, string $suffix): array
+    {
+        if ($quota === null) {
+            return [];
+        }
+
+        return [
+            $side.'_cpu' => self::figure($quota->cpu, $unlimited, '%'),
+            $side.'_memory' => self::figure($quota->memory, $unlimited, $suffix),
+            $side.'_disk' => self::figure($quota->disk, $unlimited, $suffix),
+            $side.'_servers' => self::figure($quota->serverLimit, $unlimited),
         ];
     }
 
@@ -100,12 +134,8 @@ final class QuotaHistory
         return $name === '' ? 'system' : $name;
     }
 
-    private static function figure(?Quota $quota, ?int $value, string $unlimited, string $unit = ''): string
+    private static function figure(?int $value, string $unlimited, string $unit = ''): string
     {
-        if ($quota === null) {
-            return '—';
-        }
-
         return $value === null || $value === 0 ? $unlimited : $value.$unit;
     }
 }
