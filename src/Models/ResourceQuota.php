@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Cache;
 use PelicanProvisioner\Domain\AccessMode;
 use PelicanProvisioner\Domain\Quota;
 use PelicanProvisioner\Domain\QuotaAllowlist;
-use PelicanProvisioner\Domain\QuotaHistory;
 use Throwable;
 
 /**
@@ -85,16 +84,31 @@ class ResourceQuota extends Model
     }
 
     /**
-     * The egg and node rules in the form the history stores. They only count the entries, because an override can name nodes that the reader may not see.
+     * The egg and node rules as the history and the view dialog show them. They only count the entries, because an override can name nodes that the reader may not see.
      *
      * @return array{eggs: string, nodes: string}
      */
     public function accessRules(): array
     {
         return [
-            'eggs' => QuotaHistory::rule(AccessMode::parse($this->egg_mode), count(QuotaAllowlist::ids($this->allowed_egg_ids)), (bool) $this->allow_all_eggs),
-            'nodes' => QuotaHistory::rule(AccessMode::parse($this->node_mode), count(QuotaAllowlist::ids($this->allowed_node_ids)), false),
+            'eggs' => $this->accessRule($this->egg_mode, $this->allowed_egg_ids, (bool) $this->allow_all_eggs),
+            'nodes' => $this->accessRule($this->node_mode, $this->allowed_node_ids, false),
         ];
+    }
+
+    private function accessRule(mixed $mode, mixed $ids, bool $everyEgg): string
+    {
+        $parsed = AccessMode::parse($mode);
+
+        if ($parsed === null) {
+            return trans('pelican-provisioner::strings.admin.mode_inherit');
+        }
+
+        if ($parsed === AccessMode::Overwrite && $everyEgg) {
+            return trans('pelican-provisioner::strings.admin.all_eggs');
+        }
+
+        return trans('pelican-provisioner::strings.admin.mode_'.$parsed->value).' ('.count(QuotaAllowlist::ids($ids)).')';
     }
 
     /** @return array<string, string> */

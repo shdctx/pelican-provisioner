@@ -25,16 +25,6 @@ final class QuotaHistory
     /** Changing one of these writes an access entry, because it decides which eggs and nodes the owner may use. */
     public const array ACCESS_FIELDS = ['egg_mode', 'node_mode', 'allow_all_eggs', 'allowed_egg_ids', 'allowed_node_ids'];
 
-    /** The words an entry stores, and the text each is shown as. An entry is read in other languages than the one it was written in, so it must not store the translated text. */
-    private const array WORDS = [
-        'unlimited' => 'history_unlimited',
-        'inherit' => 'admin.mode_inherit',
-        'all_eggs' => 'admin.all_eggs',
-        'additive' => 'admin.mode_additive',
-        'negative' => 'admin.mode_negative',
-        'overwrite' => 'admin.mode_overwrite',
-    ];
-
     /**
      * @return array<string, string>
      */
@@ -100,44 +90,6 @@ final class QuotaHistory
         sort($ids);
 
         return [$mode->value, $ids];
-    }
-
-    /** An access rule as it is stored, for example "additive (2)". */
-    public static function rule(?AccessMode $mode, int $count, bool $everyEgg): string
-    {
-        if ($mode === null) {
-            return 'inherit';
-        }
-
-        if ($mode === AccessMode::Overwrite && $everyEgg) {
-            return 'all_eggs';
-        }
-
-        return $mode->value.' ('.$count.')';
-    }
-
-    /**
-     * Entries from older versions store the translated text. It matches none of the words and stays as it is.
-     *
-     * @param  array<array-key, mixed>  $properties
-     * @param  callable(string): string  $translate
-     * @return array<array-key, mixed>
-     */
-    public static function translate(array $properties, callable $translate): array
-    {
-        foreach ($properties as $name => $value) {
-            if ($name === 'actor' || !is_string($value) || preg_match('/^([a-z_]+)( \(\d+\))?$/', $value, $matches) !== 1) {
-                continue;
-            }
-
-            $key = self::WORDS[$matches[1]] ?? null;
-
-            if ($key !== null) {
-                $properties[$name] = $translate($key).($matches[2] ?? '');
-            }
-        }
-
-        return $properties;
     }
 
     private static function actor(?string $actor): string

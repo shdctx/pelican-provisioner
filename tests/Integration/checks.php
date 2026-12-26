@@ -630,6 +630,23 @@ $read = function (string $event, string $property): array {
 $bobQuota = ResourceQuota::query()->create(['user_id' => $bob->id, 'cpu' => 0, 'memory' => 1, 'disk' => 1, 'server_limit' => 1, 'egg_mode' => 'negative', 'allowed_egg_ids' => [$forbiddenEgg]]);
 check('an unlimited size reads as a word', $read('user:provisioner.quota', 'new_cpu'), ['unlimited', true, false]);
 check('access rules read as words too', $read('user:provisioner.quota_access', 'eggs'), ['Remove from the global list (1)', true, false]);
+$stored = fn (string $event): array => (array) json_decode((string) DB::table('activity_logs')->where('event', $event)->latest('id')->value('properties'), true);
+$storedAccess = function (array $rules) use ($bobQuota, $stored): array {
+    $bobQuota->forceFill($rules)->save();
+
+    return array_values(array_intersect_key($stored('user:provisioner.quota_access'), ['eggs' => true, 'nodes' => true]));
+};
+check('an entry stores the words it shows, so the activity search of the panel finds them', [
+    $stored('user:provisioner.quota')['new_cpu'] ?? null,
+    $storedAccess(['node_mode' => 'additive', 'allowed_node_ids' => [$publicNode, $privateNode]]),
+    $storedAccess(['egg_mode' => 'overwrite', 'allow_all_eggs' => true, 'node_mode' => null]),
+    $storedAccess(['allow_all_eggs' => false, 'node_mode' => 'overwrite', 'allowed_node_ids' => []]),
+], [
+    'unlimited',
+    ['Remove from the global list (1)', 'Add to the global list (2)'],
+    ['All eggs', 'Use the global rules'],
+    ['Replace the global list (1)', 'Replace the global list (0)'],
+]);
 ActivityLog::query()->create(['event' => 'user:provisioner.quota_access', 'ip' => '127.0.0.1', 'properties' => ['actor' => 'admin', 'eggs' => 'Rules of an older version', 'nodes' => 'Rules of an older version']]);
 check('an entry from an older version still shows its text', $read('user:provisioner.quota_access', 'eggs'), ['Rules of an older version', true, false]);
 $bobQuota->delete();

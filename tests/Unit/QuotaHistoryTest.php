@@ -101,10 +101,10 @@ it('names a ban without pretending it changed the limits', function () {
 
 it('describes an access change with its own event and fields', function () {
     expect(QuotaHistory::ACCESS_EVENT)->toBe('user:provisioner.quota_access')
-        ->and(QuotaHistory::access('  <i>ada</i> ', 'additive (2)', 'inherit'))->toBe([
+        ->and(QuotaHistory::access('  <i>ada</i> ', 'Add to the global list (2)', 'Use the global rules'))->toBe([
             'actor' => 'ada',
-            'eggs' => 'additive (2)',
-            'nodes' => 'inherit',
+            'eggs' => 'Add to the global list (2)',
+            'nodes' => 'Use the global rules',
         ])
         ->and(array_intersect(QuotaHistory::LIMIT_FIELDS, QuotaHistory::ACCESS_FIELDS))->toBe([]);
 });
@@ -138,30 +138,6 @@ it('sees an access change only in what is in effect', function (array $before, a
     'add to remove' => [[AccessMode::Additive, [1], false], [AccessMode::Negative, [1], false], true],
     'all eggs to add' => [[AccessMode::Overwrite, [1], true], [AccessMode::Additive, [1], true], true],
 ]);
-
-it('stores access rules without a language', function () {
-    expect(QuotaHistory::rule(null, 3, true))->toBe('inherit')
-        ->and(QuotaHistory::rule(AccessMode::Overwrite, 0, true))->toBe('all_eggs')
-        ->and(QuotaHistory::rule(AccessMode::Overwrite, 0, false))->toBe('overwrite (0)')
-        ->and(QuotaHistory::rule(AccessMode::Negative, 2, true))->toBe('negative (2)');
-});
-
-it('translates the stored words when an entry is read, and nothing else', function () {
-    $strings = require dirname(__DIR__, 2).'/lang/en/strings.php';
-    $translate = fn (string $key): string => str_starts_with($key, 'admin.') ? $strings['admin'][substr($key, 6)] : $strings[$key];
-    $admin = $strings['admin'];
-
-    expect(QuotaHistory::translate(QuotaHistory::properties('unlimited', null, new Quota(100, 0, 512, null)), $translate))
-        ->toMatchArray(['actor' => 'unlimited', 'old_cpu' => '—', 'new_cpu' => '100%', 'new_memory' => $strings['history_unlimited'], 'new_disk' => '512'])
-        ->and(QuotaHistory::translate(['eggs' => 'inherit', 'nodes' => 'all_eggs'], $translate))->toBe(['eggs' => $admin['mode_inherit'], 'nodes' => $admin['all_eggs']]);
-
-    foreach (AccessMode::cases() as $mode) {
-        expect(QuotaHistory::translate(['eggs' => QuotaHistory::rule($mode, 2, false)], $translate)['eggs'])->toBe($admin['mode_'.$mode->value].' (2)');
-    }
-
-    $old = ['new_cpu' => 'no limit', 'eggs' => 'Add to the global list (2)', 'nodes' => 'Use the global rules'];
-    expect(QuotaHistory::translate($old, $translate))->toBe($old);
-});
 
 it('shows the sizes of a server entry with units and 0 as unlimited', function () {
     expect(ServerHistory::readable(['egg_id' => 0, 'cpu' => 100, 'memory' => 0, 'disk' => 512, 'name' => 'x'], 'unlimited', ' MiB'))
