@@ -848,6 +848,7 @@ with_unwritable_log(function () use ($allowedEgg, $bigNumberEgg, $forbiddenEgg):
     node_answers(500);
     check('a resize the node refuses is still reported as saved', str_starts_with(outcome(fn () => resize($server, 20, 64, 64)), 'error RequestException'), true);
     check('and is', Server::query()->sole()->cpu, 20);
+    check('a delete the node refuses still ends in its message', [outcome(fn () => provisioner()->delete($server)), Server::query()->count()], ['unknown_server_creation_error', 1]);
     node_answers(204);
     check('a delete still succeeds', [outcome(fn () => provisioner()->delete($server)), Server::query()->count()], ['allowed', 0]);
 });

@@ -104,7 +104,7 @@ final class ServerProvisioner
         } catch (ProvisioningException|HttpException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
-            report($exception);
+            $this->report($exception);
 
             throw new ProvisioningException(ProvisioningFailure::Unknown);
         }
@@ -171,7 +171,7 @@ final class ServerProvisioner
         } catch (ProvisioningException|HttpException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
-            report($exception);
+            $this->report($exception);
 
             throw new ProvisioningException(ProvisioningFailure::Unknown);
         }
@@ -265,7 +265,7 @@ final class ServerProvisioner
         } catch (ProvisioningException|HttpException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
-            report($exception);
+            $this->report($exception);
 
             throw new ProvisioningException(ProvisioningFailure::Unknown);
         }
@@ -443,8 +443,7 @@ final class ServerProvisioner
         } catch (ModelNotFoundException) {
             throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
         } catch (Throwable $exception) {
-            // An unwritable log must not stop the cleanup.
-            rescue(fn () => report($exception), report: false);
+            $this->report($exception);
 
             // The panel only cleans up after some errors, and its cleanup can fail too. The server would stay "installing", count against the quota, and be out of its owner's reach.
             if ($this->placement->savedServerId !== null) {
@@ -557,7 +556,7 @@ final class ServerProvisioner
                 'subdomain_limit' => $settings->subdomainLimit,
             ])->save();
         } catch (Throwable $exception) {
-            report($exception);
+            $this->report($exception);
         }
     }
 
@@ -635,6 +634,12 @@ final class ServerProvisioner
             'action' => $action,
             'reason' => $reason,
         ]);
+    }
+
+    /** A log that cannot be written must not stop the cleanup or hide the message for the user. */
+    private function report(Throwable $exception): void
+    {
+        rescue(fn () => report($exception), report: false);
     }
 
     /**
@@ -717,7 +722,7 @@ final class ServerProvisioner
         try {
             Activity::event($event)->subject($server)->property($properties)->log();
         } catch (Throwable $exception) {
-            report($exception);
+            $this->report($exception);
         }
     }
 }
