@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PelicanProvisioner\Models;
 
+use App\Models\Node;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -57,6 +58,13 @@ class ResourceQuota extends Model
             }
         };
 
+        // The form leaves out a hidden list, so without this the nodes would stay after the mode is removed.
+        static::saving(static function (self $quota): void {
+            if (AccessMode::parse($quota->node_mode) === null) {
+                $quota->allowed_node_ids = null;
+            }
+        });
+
         static::saved($forget);
         static::deleted($forget);
     }
@@ -109,6 +117,19 @@ class ResourceQuota extends Model
         }
 
         return trans('pelican-provisioner::strings.admin.mode_'.$parsed->value).' ('.count(QuotaAllowlist::ids($ids)).')';
+    }
+
+    /** Whether this override rules on an existing node that $admin may not use. */
+    public function namesNodeHiddenFrom(User $admin): bool
+    {
+        if ($admin->isRootAdmin()) {
+            return false;
+        }
+
+        $ids = AccessMode::parse($this->node_mode) === null ? [] : QuotaAllowlist::ids($this->allowed_node_ids);
+
+        return $ids !== []
+            && $admin->accessibleNodes()->whereIn('id', $ids)->count() < Node::query()->whereIn('id', $ids)->count();
     }
 
     /** @return array<string, string> */

@@ -13,6 +13,7 @@ use App\Models\Allocation;
 use App\Models\Egg;
 use App\Models\EggVariable;
 use App\Models\Node;
+use App\Models\NodeRole;
 use App\Models\Role;
 use App\Models\Server;
 use App\Models\Subuser;
@@ -584,6 +585,70 @@ $rootQuota->delete();
 $qadmin->syncRoles([Role::query()->where('name', 'QuotaViewer')->firstOrFail()]);
 $editor->delete();
 app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+section('Administrators limited to some nodes');
+
+reset_state();
+$lastEntry = (int) ActivityLog::query()->max('id');
+$limited = Role::query()->create(['name' => 'LimitedEditor', 'guard_name' => 'web']);
+foreach (['viewList', 'view', 'create', 'update', 'delete'] as $ability) {
+    $limited->givePermissionTo(Permission::findOrCreate("$ability provisionerQuota", 'web'));
+}
+NodeRole::query()->insert(['role_id' => $limited->id, 'node_id' => $publicNode]);
+User::query()->where('username', 'qadmin')->firstOrFail()->syncRoles([$limited]);
+app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+$submit = function (string $username, string $action, array $values, ?ResourceQuota $record = null): array {
+    $actor = as_user($username);
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $page = Livewire::actingAs($actor)->test(ManageResourceQuotas::class)
+        ->call('mountAction', $action, [], ['table' => true, ...($record === null ? [] : ['recordKey' => (string) $record->id])]);
+
+    foreach ($values as $field => $value) {
+        $page->set('mountedActions.0.data.'.$field, $value);
+    }
+
+    $page->call('callMountedAction');
+
+    return array_map(fn (string $key): string => Str::afterLast(Str::before($key, '.0'), '.'), array_keys($page->errors()->toArray()));
+};
+$nodesOf = fn (User $user): array => ResourceQuota::query()->where('user_id', $user->id)->get(['node_mode', 'allowed_node_ids', 'cpu'])
+    ->map(fn (ResourceQuota $quota): array => [$quota->node_mode, $quota->allowed_node_ids, $quota->cpu])->all();
+$limits = ['user_id' => $bob->id, 'cpu' => 10, 'memory' => 64, 'disk' => 64, 'server_limit' => 1, 'node_mode' => 'overwrite'];
+
+$refused = $submit('qadmin', 'create', [...$limits, 'allowed_node_ids' => [$untaggedNode]]);
+check('a node outside the role is refused', [$refused !== [], $nodesOf($bob)], [true, []]);
+$submit('qadmin', 'create', [...$limits, 'allowed_node_ids' => [$publicNode]]);
+check('a node inside the role is saved', $nodesOf($bob), [['overwrite', [$publicNode], 10]]);
+$quota = ResourceQuota::query()->where('user_id', $bob->id)->firstOrFail();
+$submit('qadmin', 'edit', ['allowed_node_ids' => [$publicNode, $untaggedNode]], $quota);
+check('and an edit cannot add one outside it', $nodesOf($bob), [['overwrite', [$publicNode], 10]]);
+
+$submit('admin', 'edit', ['node_mode' => 'negative', 'allowed_node_ids' => [$publicNode, $untaggedNode]], $quota->refresh());
+check('a root admin can name every node', $nodesOf($bob), [['negative', [$publicNode, $untaggedNode], 10]]);
+$submit('qadmin', 'edit', ['node_mode' => 'additive', 'allowed_node_ids' => [$publicNode], 'cpu' => 20], $quota->refresh());
+check('a limited editor can change its limits but not its nodes', $nodesOf($bob), [['negative', [$publicNode, $untaggedNode], 20]]);
+$submit('qadmin', 'edit', ['cpu' => 30], $quota->refresh());
+check('also when they do not touch the node list', $nodesOf($bob), [['negative', [$publicNode, $untaggedNode], 30]]);
+$submit('admin', 'edit', ['node_mode' => 'additive', 'allowed_node_ids' => [$untaggedNode]], $quota->refresh());
+check('a root admin can still change them', $nodesOf($bob), [['additive', [$untaggedNode], 30]]);
+
+$mayDelete = fn (string $username): bool => as_user($username)->can('delete', ResourceQuota::query()->where('user_id', $bob->id)->firstOrFail());
+check('only a root admin can delete an override that names a hidden node', [$mayDelete('qadmin'), $mayDelete('admin')], [false, true]);
+$submit('admin', 'edit', ['node_mode' => null], $quota->refresh());
+check('removing the node mode also removes its nodes', $nodesOf($bob), [[null, null, 30]]);
+check('and then the limited editor can delete it', $mayDelete('qadmin'), true);
+// Rows from older versions can still carry such a list.
+ResourceQuota::query()->whereKey($quota->id)->update(['allowed_node_ids' => json_encode([$untaggedNode])]);
+$submit('qadmin', 'edit', ['node_mode' => 'overwrite', 'allowed_node_ids' => [$publicNode]], $quota->refresh());
+check('or choose their own nodes, even over an old list without a mode', $nodesOf($bob), [['overwrite', [$publicNode], 30]]);
+
+$quota->delete();
+User::query()->where('username', 'qadmin')->firstOrFail()->syncRoles([Role::query()->where('name', 'QuotaViewer')->firstOrFail()]);
+$limited->delete();
+ActivityLog::query()->where('id', '>', $lastEntry)->delete();
+app(PermissionRegistrar::class)->forgetCachedPermissions();
+Filament::setCurrentPanel(Filament::getPanel('app'));
 
 section('Saving settings');
 

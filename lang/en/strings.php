@@ -135,6 +135,7 @@ return [
         'eggs_help' => 'The eggs this mode adds, removes, or uses instead. An empty replace list allows this user no eggs.',
         'nodes' => 'Nodes',
         'nodes_help' => 'The nodes this mode adds, removes, or uses instead. An empty replace list allows this user no nodes.',
+        'nodes_locked' => 'This override names a node your role cannot access, so you cannot change its node access.',
         'all_eggs' => 'All eggs',
         'all_eggs_help' => 'This user can use every egg on the panel, including eggs added later. The list above is ignored.',
         'invalid_mode' => 'Choose add, remove, or replace.',
