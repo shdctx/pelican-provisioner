@@ -35,18 +35,32 @@ compose exec -T panel php /tmp/src/tests/Integration/seed.php
 compose exec -T panel php /tmp/src/tests/Integration/checks.php
 
 echo
-echo "Parallel creates by one user, of which only one fits the quota..."
-for attempt in 1 2 3; do
+# Runs a script in eight processes that all act at the same moment.
+in_parallel() {
+    script="$1"
+    shift
     start="$(compose exec -T panel php -r 'echo (int) (microtime(true) * 1000) + 4000;')"
     pids=""
     for process in 1 2 3 4 5 6 7 8; do
-        compose exec -T panel php /tmp/src/tests/Integration/race.php "$start" "$process" &
+        compose exec -T panel php "/tmp/src/tests/Integration/$script" "$start" "$process" "$@" &
         pids="$pids $!"
     done
     for pid in $pids; do
         wait "$pid"
     done
+}
+
+echo "Parallel creates by one user, of which only one fits the quota..."
+for attempt in 1 2 3; do
+    in_parallel race.php
     compose exec -T panel php /tmp/src/tests/Integration/race_report.php "$attempt"
+done
+
+for scenario in ports room resize; do
+    echo
+    compose exec -T panel php /tmp/src/tests/Integration/race_users_setup.php "$scenario"
+    in_parallel race_users.php "$scenario"
+    compose exec -T panel php /tmp/src/tests/Integration/race_users_report.php "$scenario"
 done
 
 if [ -f "$root/vendor/phpstan/phpstan/phpstan.phar" ]; then

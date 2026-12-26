@@ -56,7 +56,7 @@ use Throwable;
 /**
  * Creates, resizes, and deletes a server for the signed-in user.
  *
- * The egg allowlist and the quota are checked here, not only in the form. One lock per user stops two requests from both passing the quota. After create, the quota is read again and the new server is deleted if it no longer fits. The allocation is chosen here because the panel's deployment path creates a server without one when no ports are set. Subdomain support is read from the panel's plugin list, because this panel version has no plugins table.
+ * The egg allowlist and the quota are checked here, not only in the form. One lock per user stops two requests from both passing the quota, and one lock for all users stops two servers from getting the same port or the same last room on a node. After create, the quota is read again and the new server is deleted if it no longer fits. The allocation is chosen here because the panel's deployment path creates a server without one when no ports are set. Subdomain support is read from the panel's plugin list, because this panel version has no plugins table.
  */
 final class ServerProvisioner
 {
@@ -76,6 +76,7 @@ final class ServerProvisioner
         private readonly AllocationSelectionService $allocations,
         private readonly UsageQuery $usage,
         private readonly UserLock $lock,
+        private readonly PlacementLock $placement,
         private readonly SettingsRepository $settings,
         private readonly QuotaPolicy $policy,
         private readonly QuotaAccess $access,
@@ -125,7 +126,7 @@ final class ServerProvisioner
         try {
             $this->hitRateLimit($actor, 'change', self::CHANGE_ATTEMPTS);
 
-            $before = $this->lock->run((int) $actor->id, fn (): ResourceAmounts => DB::transaction(function () use ($server, $cpu, $memory, $disk): ResourceAmounts {
+            $before = $this->lock->run((int) $actor->id, fn (): ResourceAmounts => $this->placement->run(fn (): ResourceAmounts => DB::transaction(function () use ($server, $cpu, $memory, $disk): ResourceAmounts {
                 /** @var Server|null $locked */
                 $locked = Server::query()->whereKey($server->id)->lockForUpdate()->first();
 
@@ -159,7 +160,7 @@ final class ServerProvisioner
                 ])->save();
 
                 return $current;
-            }));
+            })));
         } catch (QuotaViolationException) {
             throw new ProvisioningException(ProvisioningFailure::Quota);
         } catch (InvalidResourceAmountException) {
@@ -345,45 +346,17 @@ final class ServerProvisioner
             throw new ProvisioningException(ProvisioningFailure::Variables, $detail);
         }
 
-        $allocation = $this->chooseAllocation($actor, $requested, $settings, $grant, $nodeId);
+        [$server, $allocationId] = $this->placement->run(function () use ($actor, $requested, $settings, $grant, $nodeId, $serverName, $egg, $environment): array {
+            $allocation = $this->chooseAllocation($actor, $requested, $settings, $grant, $nodeId);
 
-        try {
-            $server = $this->creation->handle([
-                'name' => $serverName,
-                'owner_id' => $actor->id,
-                'egg_id' => $egg->id,
-                'node_id' => $allocation->node_id,
-                'allocation_id' => $allocation->id,
-                'cpu' => $requested->cpu,
-                'memory' => $requested->memory,
-                'disk' => $requested->disk,
-                'swap' => 0,
-                'io' => 500,
-                'environment' => $environment,
-                'skip_scripts' => false,
-                'start_on_completion' => true,
-                'oom_killer' => false,
-                'database_limit' => $settings->databaseLimit,
-                'allocation_limit' => $settings->allocationLimit,
-                'backup_limit' => $settings->backupLimit,
-            ]);
-        } catch (ValidationException $exception) {
-            if (array_key_exists('allocation_id', $exception->errors())) {
-                throw new ProvisioningException(ProvisioningFailure::NoAllocation);
-            }
+            return [$this->placeServer($actor, $serverName, $egg, $allocation, $requested, $environment, $settings), (int) $allocation->id];
+        });
 
-            throw new ProvisioningException(ProvisioningFailure::Variables, $this->validationDetail($exception));
-        } catch (ModelNotFoundException) {
-            throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
-        } catch (ConnectionException|RequestException $exception) {
-            $this->removeUnfinishedServer((int) $actor->id, (int) $allocation->id);
+        // An administrator or the API can take the port without this lock. The panel then saves the server without it, and its owner would see an address that belongs to someone else.
+        if (!Allocation::query()->whereKey($allocationId)->where('server_id', $server->id)->exists()) {
+            $this->deletion->withForce()->handle($server);
 
-            report($exception);
-
-            // The panel also uses a connection exception for an answer with the wrong node token, which is no silent node.
-            throw new ProvisioningException($exception instanceof ConnectionException && $exception->getPrevious() instanceof NetworkExceptionInterface
-                ? ProvisioningFailure::NoAnswer
-                : ProvisioningFailure::Unknown);
+            throw new ProvisioningException(ProvisioningFailure::Busy);
         }
 
         $latest = $this->access->decision((int) $actor->id, fresh: true);
@@ -430,6 +403,51 @@ final class ServerProvisioner
         return $server;
     }
 
+    /** @param array<string, string> $environment */
+    private function placeServer(User $actor, string $serverName, Egg $egg, Allocation $allocation, ResourceAmounts $requested, array $environment, DeploymentSettings $settings): Server
+    {
+        $lastServerId = (int) Server::query()->max('id');
+
+        try {
+            return $this->creation->handle([
+                'name' => $serverName,
+                'owner_id' => $actor->id,
+                'egg_id' => $egg->id,
+                'node_id' => $allocation->node_id,
+                'allocation_id' => $allocation->id,
+                'cpu' => $requested->cpu,
+                'memory' => $requested->memory,
+                'disk' => $requested->disk,
+                'swap' => 0,
+                'io' => 500,
+                'environment' => $environment,
+                'skip_scripts' => false,
+                'start_on_completion' => true,
+                'oom_killer' => false,
+                'database_limit' => $settings->databaseLimit,
+                'allocation_limit' => $settings->allocationLimit,
+                'backup_limit' => $settings->backupLimit,
+            ]);
+        } catch (ValidationException $exception) {
+            if (array_key_exists('allocation_id', $exception->errors())) {
+                throw new ProvisioningException(ProvisioningFailure::NoAllocation);
+            }
+
+            throw new ProvisioningException(ProvisioningFailure::Variables, $this->validationDetail($exception));
+        } catch (ModelNotFoundException) {
+            throw new ProvisioningException(ProvisioningFailure::EggNotAllowed);
+        } catch (ConnectionException|RequestException $exception) {
+            $this->removeUnfinishedServer((int) $actor->id, (int) $allocation->id, $lastServerId);
+
+            report($exception);
+
+            // The panel also uses a connection exception for an answer with the wrong node token, which is no silent node.
+            throw new ProvisioningException($exception instanceof ConnectionException && $exception->getPrevious() instanceof NetworkExceptionInterface
+                ? ProvisioningFailure::NoAnswer
+                : ProvisioningFailure::Unknown);
+        }
+    }
+
     private function chooseAllocation(User $actor, ResourceAmounts $requested, DeploymentSettings $settings, Grant $grant, mixed $submittedNode): Allocation
     {
         $tagged = $this->nodes
@@ -470,13 +488,14 @@ final class ServerProvisioner
     }
 
     /**
-     * The panel only cleans up after a ConnectionException. An HTTP error from the node would leave a row that stays "installing", counts against the quota, and cannot be opened by its owner.
+     * The panel only cleans up after a ConnectionException. An HTTP error from the node would leave a row that stays "installing", counts against the quota, and cannot be opened by its owner. Newer panels remove it themselves. An older server of the same user can still name this port after losing it to a parallel create, so only a row added since $lastServerId is deleted.
      */
-    private function removeUnfinishedServer(int $ownerId, int $allocationId): void
+    private function removeUnfinishedServer(int $ownerId, int $allocationId, int $lastServerId): void
     {
         $server = Server::query()
             ->where('owner_id', $ownerId)
             ->where('allocation_id', $allocationId)
+            ->where('id', '>', $lastServerId)
             ->first();
 
         if ($server instanceof Server) {
