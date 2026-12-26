@@ -21,6 +21,7 @@ use Dotenv\Dotenv;
 use Filament\Facades\Filament;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -546,6 +547,8 @@ $rowKey = function ($page, string $environmentName): int|string {
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $page = $openCreateForm($allowedEgg, 'form-defaults');
+$buttonClasses = fn (string $html, string $attribute): ?string => preg_match('/<button\b(?=[^>]*'.$attribute.')[^>]*\bclass="([^"]*)"/', $html, $match) === 1 ? $match[1] : null;
+check('the create button has the classes of the primary button', $buttonClasses($page->html(), 'wire:click="save"'), $buttonClasses(Blade::render('<x-filament::button>Create</x-filament::button>'), 'type="button"'));
 $rows = array_values((array) $page->get('data.variables'));
 $rowFields = array_keys($rows[0] ?? []);
 sort($rowFields);

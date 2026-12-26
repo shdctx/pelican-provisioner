@@ -30,6 +30,7 @@ use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use PelicanProvisioner\Domain\AccessMode;
 use PelicanProvisioner\Domain\Grant;
@@ -213,9 +214,11 @@ class CreateServerPage extends Page
                         ]),
                 ])
                     ->columnSpanFull()
-                    ->submitAction(new HtmlString(
-                        '<button type="button" wire:click="save" wire:loading.attr="disabled" class="fi-btn fi-btn-size-md fi-color-primary">'.e(trans('pelican-provisioner::strings.create_server')).'</button>',
-                    )),
+                    ->submitAction(new HtmlString(Blade::render(<<<'BLADE'
+                        <x-filament::button wire:click="save" wire:loading.attr="disabled">
+                            {{ trans('pelican-provisioner::strings.create_server') }}
+                        </x-filament::button>
+                    BLADE))),
             ]);
     }
 
