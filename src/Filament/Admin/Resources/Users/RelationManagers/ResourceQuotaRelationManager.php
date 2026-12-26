@@ -89,9 +89,10 @@ class ResourceQuotaRelationManager extends RelationManager
                 $this->banAction(),
                 $this->liftAction(),
             ])
+            ->description(fn (): ?string => $this->ban() instanceof QuotaBan ? trans('pelican-provisioner::strings.admin.banned_user') : null)
             ->paginated(false)
             ->emptyStateIcon('tabler-cube-plus')
-            ->emptyStateDescription(fn (): string => $this->emptyDescription());
+            ->emptyStateDescription(fn (): ?string => $this->emptyDescription());
     }
 
     public function form(Schema $schema): Schema
@@ -177,10 +178,11 @@ class ResourceQuotaRelationManager extends RelationManager
             });
     }
 
-    private function emptyDescription(): string
+    private function emptyDescription(): ?string
     {
+        // The text above the table already says that the user is banned.
         if ($this->ban() instanceof QuotaBan) {
-            return trans('pelican-provisioner::strings.admin.banned_user');
+            return null;
         }
 
         $default = app(SettingsRepository::class)->current()->defaultQuota;

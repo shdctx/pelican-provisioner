@@ -531,6 +531,14 @@ $oldBan->delete();
 as_user('admin');
 check('an empty ban list still says that nobody is banned', $emptyText(ManageQuotaBans::class, 'Nobody is banned', null), true);
 check('quota section on the admin user page', outcome(fn () => Livewire::actingAs($admin)->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $alice, 'pageClass' => EditUser::class])), 'allowed');
+$banNotices = fn (User $viewer, User $owner, string $pageClass): int => substr_count(Livewire::actingAs(as_user($viewer->username))->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $owner, 'pageClass' => $pageClass])->html(), 'This user is banned');
+$notBanned = $banNotices($admin, $alice, EditUser::class);
+$bans = array_map(fn (User $owner): QuotaBan => QuotaBan::query()->create(['user_id' => $owner->id]), [$alice, $bob]);
+check('the user page says once that a user is banned, with and without an override, also to a role that may only view', [
+    $notBanned, $banNotices($admin, $alice, EditUser::class), $banNotices($admin, $bob, EditUser::class), $banNotices($qadmin, $alice, ViewUser::class),
+], [0, 1, 1, 1]);
+array_map(fn (QuotaBan $ban): ?bool => $ban->delete(), $bans);
+as_user('admin');
 config()->set('pelican-provisioner', [...config('pelican-provisioner'), ...$default]);
 $userPage = Livewire::actingAs($admin)->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $bob, 'pageClass' => EditUser::class]);
 check('the user page names the default with its units', str_contains($userPage->html(), '150% CPU, 1024 MiB memory, 4096 MiB disk.'), true);
