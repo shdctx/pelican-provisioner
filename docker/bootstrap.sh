@@ -123,6 +123,9 @@ if (! $egg) {
     $egg = App\Models\Egg::query()->where('update_url', $url)->first() ?? App\Models\Egg::query()->latest('id')->first();
 }
 
+// The Redis egg starts Redis in the background, where it prints nothing, so Wings never sees the text that marks the server as running.
+$egg->update(['startup_commands' => array_map(fn (string $command) => Illuminate\Support\Str::before($command, ' --daemonize yes'), $egg->startup_commands)]);
+
 echo "EGG={$egg->name}\n";
 Illuminate\Support\Env::writeVariables(['PROVISIONER_ALLOWED_EGGS' => (string) $egg->id], app()->environmentFilePath(), true);
 PHP
