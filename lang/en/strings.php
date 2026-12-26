@@ -62,6 +62,7 @@ return [
         'no_viable_node_found' => 'No node with free space is available. Ask an administrator.',
         'no_viable_allocation_found' => 'No free port is available. Ask an administrator.',
         'node_without_port' => 'This node has no free port. Choose another node or ask an administrator.',
+        'node_did_not_answer' => 'The panel got no answer from the node, so no server was added. Trying again later may help. If it does not, ask an administrator.',
         'invalid_variables' => 'One or more startup variables are invalid.',
         'invalid_fixed_variables' => 'This egg needs a startup value that you cannot set. Ask an administrator.',
         'busy' => 'Another change is already running. Wait a moment and try again.',

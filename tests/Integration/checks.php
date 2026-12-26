@@ -366,7 +366,15 @@ check('a refused create reports a failure', outcome(fn () => create_server('y', 
 check('and leaves no row behind', Server::query()->count(), 0);
 check('and does not spend quota', app(UsageQuery::class)->fresh($alice->id)->servers, 0);
 check('and releases the allocation', Allocation::query()->whereNotNull('server_id')->count(), 0);
+$wingsTokenId = (string) file_get_contents('/tmp/wings-token-id');
+file_put_contents('/tmp/wings-token-id', 'another');
+check('an error answered with the wrong node token is not called a silent node', outcome(fn () => create_server('y', $allowedEgg)), 'unknown_server_creation_error');
+file_put_contents('/tmp/wings-token-id', $wingsTokenId);
 node_answers(204);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 1]);
+check('a node that cannot be reached is named as the reason', outcome(fn () => create_server('y', $allowedEgg)), 'node_did_not_answer');
+check('and leaves no row behind either', Server::query()->count(), 0);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 8080]);
 $server = mark_installed(create_server('z', $allowedEgg));
 node_answers(500);
 check('a refused delete reports a failure', outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'unknown_server_creation_error');
@@ -588,6 +596,14 @@ check('and the panel log names it', substr_count($panelLog(), 'variables the use
 $locked->clone()->update(['default_value' => '/defaults']);
 $page->call('save');
 check('and the open form works once the egg has a default', Server::query()->where('name', 'form-locked')->exists(), true);
+
+reset_state(['allowed_eggs' => $usableEggs]);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 1]);
+$page = $openCreateForm($allowedEgg, 'form-silent');
+check('the form says that the node did not answer', notified(fn () => $page->call('save')), ['The panel got no answer from the node, so no server was added. Trying again later may help. If it does not, ask an administrator.']);
+Node::query()->whereKey($publicNode)->update(['daemon_connect' => 8080]);
+$page->call('save');
+check('and the open form works once it answers again', Server::query()->where('name', 'form-silent')->exists(), true);
 
 reset_state(['allowed_eggs' => $usableEggs]);
 $page = $openCreateForm($optionalEgg, 'form-blank');

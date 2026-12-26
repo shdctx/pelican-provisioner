@@ -49,6 +49,7 @@ use PelicanProvisioner\Domain\ResourceAmountParser;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Domain\ServerName;
 use PelicanProvisioner\Domain\SubmittedVariables;
+use Psr\Http\Client\NetworkExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
@@ -368,6 +369,13 @@ final class ServerProvisioner
             report($exception);
 
             throw new ProvisioningException(ProvisioningFailure::Unknown);
+        } catch (ConnectionException $exception) {
+            report($exception);
+
+            // The panel has removed its server again. It also uses this exception for an answer with the wrong node token, which is no silent node.
+            throw new ProvisioningException($exception->getPrevious() instanceof NetworkExceptionInterface
+                ? ProvisioningFailure::NoAnswer
+                : ProvisioningFailure::Unknown);
         }
 
         $latest = $this->access->decision((int) $actor->id, fresh: true);
