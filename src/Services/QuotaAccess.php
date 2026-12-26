@@ -15,6 +15,7 @@ use PelicanProvisioner\Domain\QuotaViolationException;
 use PelicanProvisioner\Domain\ResourceAmounts;
 use PelicanProvisioner\Models\QuotaBan;
 use PelicanProvisioner\Models\ResourceQuota;
+use PelicanProvisioner\Providers\PelicanProvisionerServiceProvider;
 
 final class QuotaAccess
 {
@@ -30,6 +31,12 @@ final class QuotaAccess
 
     public function decision(int $userId, bool $lock = false, bool $fresh = false): AccessDecision
     {
+        // The panel's component cache keeps this plugin's pages reachable after the plugin was disabled, until the panel starts again. A disabled plugin is still autoloaded, but its provider is not registered.
+        // Asked here and not in the provider: right after an update PHP can still hold the old provider, without a new method.
+        if (!app()->providerIsLoaded(PelicanProvisionerServiceProvider::class)) {
+            return AccessDecision::deny('plugin_disabled');
+        }
+
         if (!$fresh && !$lock && array_key_exists($userId, $this->decisions)) {
             return $this->decisions[$userId];
         }

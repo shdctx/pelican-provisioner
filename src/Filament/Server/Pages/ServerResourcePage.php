@@ -17,6 +17,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Facades\Route;
 use PelicanProvisioner\Domain\Grant;
 use PelicanProvisioner\Domain\ProvisioningException;
 use PelicanProvisioner\Domain\ProvisioningFailure;
@@ -42,6 +43,12 @@ class ServerResourcePage extends ServerFormPage
     // Not public, so it is gone with the request and the browser cannot set it.
     private bool $dialogConfirmed = false;
 
+    /** A link to a route that is missing, because the routes were cached while the plugin was disabled, would take every page with this menu down. */
+    public static function shouldRegisterNavigation(): bool
+    {
+        return Route::has(static::getRouteName()) && parent::shouldRegisterNavigation();
+    }
+
     public static function getNavigationLabel(): string
     {
         return trans('pelican-provisioner::strings.resource_page');
@@ -54,6 +61,10 @@ class ServerResourcePage extends ServerFormPage
 
     public static function canAccess(): bool
     {
+        if (config('panel.demo')) {
+            return false;
+        }
+
         $actor = user();
         $server = Filament::getTenant();
 

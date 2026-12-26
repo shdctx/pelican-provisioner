@@ -26,6 +26,8 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
+use Filament\Pages\Page;
+use Filament\Panel;
 use Illuminate\Cache\ArrayLock;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Contracts\Http\Kernel;
@@ -53,6 +55,7 @@ use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\Pages\ManageResou
 use PelicanProvisioner\Filament\Admin\Resources\ResourceQuotas\ResourceQuotaResource;
 use PelicanProvisioner\Filament\Admin\Resources\Users\RelationManagers\ResourceQuotaRelationManager;
 use PelicanProvisioner\Filament\App\Pages\CreateServerPage;
+use PelicanProvisioner\Filament\App\Widgets\QuotaOverview;
 use PelicanProvisioner\Filament\Components\Actions\CreateServerAction;
 use PelicanProvisioner\Filament\Server\Pages\ServerResourcePage;
 use PelicanProvisioner\Models\QuotaBan;
@@ -352,6 +355,31 @@ check('a former owner cannot resize', outcome(fn () => resize($server, 30, 64, 6
 Server::query()->whereKey($server->id)->update(['owner_id' => $alice->id]);
 Subuser::query()->where('server_id', $server->id)->delete();
 
+section('Demo mode');
+
+reset_state(['allowed_eggs' => $usableEggs, 'can_users_delete_servers' => 'true']);
+$server = mark_installed(create_server('demo', $allowedEgg));
+Filament::setCurrentPanel(Filament::getPanel('server'));
+Filament::setTenant($server);
+$adminQuota = ResourceQuota::query()->create(['user_id' => $admin->id, 'cpu' => 0, 'memory' => 0, 'disk' => 0, 'server_limit' => 0]);
+$demo = config('panel.demo');
+config()->set('panel.demo', true);
+
+foreach (['alice' => 'the owner', 'admin' => 'a root admin who owns the server'] as $username => $who) {
+    $actor = as_user($username);
+    $server->forceFill(['owner_id' => $actor->id])->save();
+    check("$who cannot open the create and resize pages", [CreateServerPage::canAccess(), ServerResourcePage::canAccess()], [false, false]);
+    check("$who still sees the quota", QuotaOverview::canView(), true);
+    check("$who cannot create", outcome(fn () => create_server('demo2', $allowedEgg)), 'http 403');
+    check("$who cannot resize", outcome(fn () => resize($server, 20, 64, 64)), 'http 403');
+    check("$who cannot delete", outcome(fn () => provisioner()->delete(Server::query()->findOrFail($server->id))), 'http 403');
+}
+
+check('nothing changed', Server::query()->get(['name', 'cpu'])->map->only(['name', 'cpu'])->all(), [['name' => 'demo', 'cpu' => 10]]);
+config()->set('panel.demo', $demo);
+$adminQuota->delete();
+as_user('alice');
+
 section('Resizing');
 
 reset_state(['allowed_eggs' => $usableEggs]);
@@ -535,6 +563,74 @@ ResourceQuota::query()->where('user_id', $alice->id)->update(['allowed_egg_ids' 
 as_user('alice');
 check('a quota that adds its own egg is offered the form', app(QuotaAccess::class)->canChooseAnEgg($alice->id), true);
 ResourceQuota::query()->where('user_id', $alice->id)->update(['egg_mode' => null, 'allowed_egg_ids' => null]);
+
+section('Enabling the plugin while the panel has cached its components');
+
+reset_state(['allowed_eggs' => $usableEggs]);
+$componentCache = config('filament.cache_path');
+config()->set('filament.cache_path', '/tmp/provisioner-components');
+$startedWithout = fn (string $id): Panel => tap(Panel::make()->id($id))->cacheComponents();
+$enable = fn (Panel $panel): Panel => $panel->plugin(new PelicanProvisionerPlugin());
+check('the user pages are registered', in_array(CreateServerPage::class, $enable($startedWithout('app'))->getPages(), true), true);
+check('and the server pages', in_array(ServerResourcePage::class, $enable($startedWithout('server'))->getPages(), true), true);
+check('and the admin pages', in_array(ResourceQuotaResource::class, $enable($startedWithout('admin'))->getResources(), true), true);
+check('and the old cache is gone, so the next request finds them too', glob('/tmp/provisioner-components/panels/*.php'), []);
+$complete = $enable(Panel::make()->id('app'));
+$complete->cacheComponents();
+check('a cache that lists the plugin is kept', [$enable($complete)->hasCachedComponents(), is_file($complete->getComponentCachePath())], [true, true]);
+$complete->clearCachedComponents();
+config()->set('filament.cache_path', $componentCache);
+
+$openServerList = function () use ($alice): string {
+    as_user('alice');
+    Filament::setCurrentPanel(Filament::getPanel('app'));
+
+    return outcome(fn () => Livewire::actingAs($alice)->test(ListServers::class));
+};
+$router = app('router');
+$routes = $router->getRoutes();
+$withoutCreatePage = new ($routes::class)();
+foreach ($routes->getRoutes() as $route) {
+    if ($route->getName() !== CreateServerPage::getRouteName(Filament::getPanel('app'))) {
+        $withoutCreatePage->add($route);
+    }
+}
+$router->setRoutes($withoutCreatePage);
+check('the server list opens without the create page', $openServerList(), 'allowed');
+$router->setRoutes($routes);
+
+$menuEntries = [
+    'admin' => [QuotaBanResource::class => '.index', ResourceQuotaResource::class => '.index'],
+    'server' => [ServerResourcePage::class => ''],
+];
+$ownRoutes = [];
+foreach ($menuEntries as $id => $classes) {
+    foreach ($classes as $class => $suffix) {
+        $ownRoutes[] = (is_subclass_of($class, Page::class) ? $class::getRouteName(Filament::getPanel($id)) : $class::getRouteBaseName(Filament::getPanel($id))).$suffix;
+    }
+}
+$withoutPlugin = new ($routes::class)();
+foreach ($routes->getRoutes() as $route) {
+    if (!in_array($route->getName(), $ownRoutes, true)) {
+        $withoutPlugin->add($route);
+    }
+}
+$inMenu = function () use ($menuEntries): array {
+    $shown = [];
+    foreach ($menuEntries as $id => $classes) {
+        Filament::setCurrentPanel(Filament::getPanel($id));
+        foreach (array_keys($classes) as $class) {
+            $shown[] = $class::shouldRegisterNavigation();
+        }
+    }
+
+    return $shown;
+};
+check('the plugin is in the menus of the admin area and the server', $inMenu(), [true, true, true]);
+$router->setRoutes($withoutPlugin);
+check('but not while its routes are missing, which would take those pages down', $inMenu(), [false, false, false]);
+$router->setRoutes($routes);
+Filament::setCurrentPanel(Filament::getPanel('app'));
 
 section('Admin permissions');
 
