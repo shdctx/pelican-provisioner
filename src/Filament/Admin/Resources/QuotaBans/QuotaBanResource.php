@@ -98,9 +98,12 @@ class QuotaBanResource extends Resource
             ->recordActions([
                 DeleteAction::make()
                     ->label(trans('pelican-provisioner::strings.admin.lift_ban'))
+                    ->icon('tabler-lock-open')
+                    ->modalIcon('tabler-lock-open')
                     ->modalHeading(trans('pelican-provisioner::strings.admin.lift_ban'))
                     ->modalSubmitActionLabel(trans('pelican-provisioner::strings.admin.lift_ban'))
-                    ->modalDescription(trans('pelican-provisioner::strings.admin.lift_ban_help')),
+                    ->modalDescription(trans('pelican-provisioner::strings.admin.lift_ban_help'))
+                    ->successNotificationTitle(trans('pelican-provisioner::strings.admin.ban_lifted')),
             ])
             ->toolbarActions([
                 CreateAction::make()

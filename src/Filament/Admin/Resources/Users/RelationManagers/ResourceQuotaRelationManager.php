@@ -146,14 +146,18 @@ class ResourceQuotaRelationManager extends RelationManager
             ->visible(fn (): bool => $this->ban() === null && $this->canManageOwner('create', QuotaBan::class))
             ->requiresConfirmation()
             ->modalDescription(trans('pelican-provisioner::strings.admin.ban_help'))
-            ->action(function (): void {
+            ->successNotificationTitle(trans('pelican-provisioner::strings.admin.user_banned'))
+            ->action(function (Action $action): void {
                 $owner = $this->owner();
 
                 if (!$owner instanceof User || !$this->canManageOwner('create', QuotaBan::class)) {
+                    $action->failure();
+
                     return;
                 }
 
                 QuotaBan::query()->create(['user_id' => $owner->id]);
+                $action->success();
             });
     }
 
@@ -169,12 +173,18 @@ class ResourceQuotaRelationManager extends RelationManager
             })
             ->requiresConfirmation()
             ->modalDescription(trans('pelican-provisioner::strings.admin.lift_ban_help'))
-            ->action(function (): void {
+            ->successNotificationTitle(trans('pelican-provisioner::strings.admin.ban_lifted'))
+            ->action(function (Action $action): void {
                 $ban = $this->ban();
 
-                if ($ban instanceof QuotaBan && (user()?->can('delete', $ban) ?? false)) {
-                    $ban->delete();
+                if (!$ban instanceof QuotaBan || !(user()?->can('delete', $ban) ?? false)) {
+                    $action->failure();
+
+                    return;
                 }
+
+                $ban->delete();
+                $action->success();
             });
     }
 

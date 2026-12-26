@@ -19,6 +19,9 @@ use App\Models\User;
 use App\Services\Users\UserCreationService;
 use Dotenv\Dotenv;
 use Filament\Facades\Filament;
+use Filament\Notifications\Livewire\Notifications;
+use Filament\Notifications\Notification;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
@@ -539,6 +542,24 @@ check('the user page says once that a user is banned, with and without an overri
 ], [0, 1, 1, 1]);
 array_map(fn (QuotaBan $ban): ?bool => $ban->delete(), $bans);
 as_user('admin');
+$messages = function (callable $action): array {
+    $action();
+    app(NotificationMailbox::class)->flush();
+    $notifications = new Notifications();
+    $notifications->mount();
+    $notifications->pullNotificationsFromSession();
+
+    return $notifications->notifications->map(fn (Notification $notification): ?string => $notification->getTitle())->values()->all();
+};
+$messages(fn () => null);
+$userPage = Livewire::actingAs($admin)->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $alice, 'pageClass' => EditUser::class]);
+check('banning on the user page shows a message', [$messages(fn () => $userPage->mountTableAction('ban')->call('callMountedAction')), QuotaBan::query()->where('user_id', $alice->id)->exists()], [['User banned'], true]);
+check('and so does lifting the ban there', [$messages(fn () => $userPage->mountTableAction('lift')->call('callMountedAction')), QuotaBan::query()->where('user_id', $alice->id)->exists()], [['Ban lifted'], false]);
+$ban = QuotaBan::query()->create(['user_id' => $alice->id]);
+$banPage = Livewire::actingAs($admin)->test(ManageQuotaBans::class)->call('loadTable');
+$liftInList = $banPage->instance()->getTable()->getAction('delete');
+check('the ban list lifts a ban with the icon of the user page', [$liftInList?->getIcon(), $liftInList?->getModalIcon()], array_fill(0, 2, $userPage->instance()->getTable()->getAction('lift')?->getIcon()));
+check('and says that the ban is lifted', [$messages(fn () => $banPage->mountTableAction('delete', $ban)->call('callMountedAction')), QuotaBan::query()->whereKey($ban->id)->exists()], [['Ban lifted'], false]);
 config()->set('pelican-provisioner', [...config('pelican-provisioner'), ...$default]);
 $userPage = Livewire::actingAs($admin)->test(ResourceQuotaRelationManager::class, ['ownerRecord' => $bob, 'pageClass' => EditUser::class]);
 check('the user page names the default with its units', str_contains($userPage->html(), '150% CPU, 1024 MiB memory, 4096 MiB disk.'), true);
